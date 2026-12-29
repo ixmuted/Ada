@@ -185,6 +185,12 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
   if (s.sceneMinMinutes > s.sceneMaxMinutes) {
     throw new Error('sisters.sceneMinMinutes must be <= sisters.sceneMaxMinutes');
   }
+  if (s.longSessionMinMinutes > s.longSessionMaxMinutes) {
+    throw new Error('sisters.longSessionMinMinutes must be <= sisters.longSessionMaxMinutes');
+  }
+  if (s.absenceMinDays > s.absenceMaxDays) {
+    throw new Error('sisters.absenceMinDays must be <= sisters.absenceMaxDays');
+  }
   if (s.formationIntervalMinMs > s.formationIntervalMaxMs) {
     throw new Error('sisters.formationIntervalMinMs must be <= sisters.formationIntervalMaxMs');
   }

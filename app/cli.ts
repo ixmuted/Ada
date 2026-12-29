@@ -12,7 +12,7 @@ import { AuditChain } from './security/audit.js';
 import { sha256 } from './security/hash.js';
 import { generateRsaKeyPair, getPublicKeyFingerprint, saveRsaKeyPair, signRsaPss, verifyRsaPss } from './security/rsa.js';
 import { SecretVault } from './security/vault.js';
-import { getPhraseStats, SistersOrchestrator } from './sisters/index.js';
+import { evaluateMultiDayAvailability, getPhraseStats, SistersOrchestrator } from './sisters/index.js';
 import type { Logger } from 'winston';
 
 /**
@@ -205,9 +205,19 @@ async function main(): Promise<void> {
     case 'sisters': {
       const config = loadConfig({ configPath, resolveVaultSecrets: false });
       const s = config.sisters;
+      const previewAvail =
+        s.seed !== null
+          ? new Map(evaluateMultiDayAvailability(s.seed, s.roster, s).map((a) => [a.name, a]))
+          : null;
       console.log(`Sisters enabled:     ${s.enabled}`);
       console.log(`Max active sisters:  ${Math.min(2, s.maxActiveSisters)} (hard cap: 2)`);
       console.log(`Ada 24/7 primary:    ${s.keepAda24x7} (breaks enabled: ${s.adaBreakEnabled})`);
+      console.log(
+        `Session bands:       quick ${s.sceneMinMinutes}-${s.sceneMaxMinutes}m | medium ${s.adaStayMinMinutes}-95m | long ${s.longSessionMinMinutes}-${s.longSessionMaxMinutes}m`,
+      );
+      console.log(
+        `Multi-day breaks:    ${s.multiDayAbsenceEnabled ? `enabled (${s.absenceMinDays}-${s.absenceMaxDays}d, max ${s.absenceMaxSimultaneous} away, chance=${s.absenceChance})` : 'disabled'}`,
+      );
       console.log(`All-leave gap:       ${s.emptyGapEnabled ? `${s.emptyGapMinMs}-${s.emptyGapMaxMs}ms` : 'disabled'}`);
       console.log(`Seed:                ${s.seed === null ? 'random (generated on start)' : s.seed}`);
       console.log(`Private chat:        ${s.privateChat.enabled ? `/${s.privateChat.command} (includeAda=${s.privateChat.includeAda}, randomWordChance=${s.privateChat.randomWordChance})` : 'disabled'}`);
@@ -215,8 +225,14 @@ async function main(): Promise<void> {
       console.log(`Primary: ${config.bot.name} (${config.bot.username}, ${config.bot.edition}, auth=${config.bot.auth})`);
       console.log('Roster:');
       for (const m of s.roster) {
+        const av = previewAvail?.get(m.name);
+        const avText = av
+          ? av.available
+            ? 'available'
+            : `away until ${av.awayUntil}`
+          : 'seed-dependent';
         console.log(
-          `  • ${m.name.padEnd(10)} user=${m.username.padEnd(18)} personality=${m.personality.padEnd(9)} weight=${m.joinWeight} auth=${m.auth ?? config.bot.auth}`,
+          `  • ${m.name.padEnd(10)} user=${m.username.padEnd(18)} personality=${m.personality.padEnd(9)} weight=${m.joinWeight} auth=${m.auth ?? config.bot.auth} status=${avText}`,
         );
       }
       return;

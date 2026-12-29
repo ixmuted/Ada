@@ -88,10 +88,21 @@ export interface BotRuntimeSnapshot {
   health: HealthReport;
 }
 
+export type SessionDurationBand = 'quick' | 'medium' | 'long';
+
+export interface SisterAvailabilitySnapshot {
+  name: string;
+  available: boolean;
+  awayUntil: string | null;
+  reason: 'available' | 'multi_day_break' | 'disabled';
+}
+
 export interface SistersOrchestratorStatus {
   enabled: true;
   seed: number;
   scene: PresenceScene;
+  sessionBand: SessionDurationBand;
+  nextSceneChangeAt: string | null;
   formation: FormationMode;
   overallHealth: HealthStatus;
   allActiveBotsHealthy: boolean;
@@ -100,6 +111,7 @@ export interface SistersOrchestratorStatus {
   adaOnline: boolean;
   inEmptyGap: boolean;
   bots: BotRuntimeSnapshot[];
+  sisterAvailability: SisterAvailabilitySnapshot[];
   privateMessagesSent: number;
   randomWordMessagesSent: number;
   emptyGapsCompleted: number;

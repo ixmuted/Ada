@@ -5,11 +5,23 @@ import { createSeededRng } from '../choreography/math.js';
 import type { AdaConfig } from '../config/schema.js';
 import { DiscordNotifier } from '../integrations/discord.js';
 import { AuditChain } from '../security/audit.js';
+import {
+  buildSeededPairAffinities,
+  evaluateMultiDayAvailability,
+  getPairAffinity,
+  pickSceneDuration,
+} from './availability.js';
 import { BotInstance } from './botInstance.js';
 import { FormationCoordinator } from './formation.js';
 import { PrivateChatCoordinator } from './privateChat.js';
 import { buildAdaProfile, buildSisterProfile } from './profiles.js';
-import type { PresenceScene, SisterProfile, SistersOrchestratorStatus } from './types.js';
+import type {
+  PresenceScene,
+  SessionDurationBand,
+  SisterAvailabilitySnapshot,
+  SisterProfile,
+  SistersOrchestratorStatus,
+} from './types.js';
 
 export interface SistersOrchestratorOptions {
   config: AdaConfig;
@@ -25,14 +37,17 @@ const MS_PER_MIN = 60_000;
  *
  * Core Invariants:
  * 1. NEVER more than 2 sister bots active simultaneously (`maxActiveSisters <= 2`).
- * 2. Varied seeded presence scenes: `ada_only`, `ada_plus_one`, `ada_plus_two`, `one_sister`, `two_sisters`.
- * 3. Always keeps at least ONE bot online, EXCEPT during rare 4–5 second all-bots-leave gaps.
- * 4. If Ada unexpectedly disconnects for a NON-moderation reason, a sister joins to replace her.
+ * 2. Varied seeded scenes (`ada_only`, `ada_plus_one`, `ada_plus_two`, `one_sister`, `two_sisters`)
+ *    with mixed-scale durations (quick check-ins, medium sessions, and 2–3 hour hangouts).
+ * 3. Seeded multi-day sister breaks: up to `absenceMaxSimultaneous` sister takes 1–3.5 days off
+ *    while the remaining sisters keep rotating (always keeping >= 2 eligible for coverage).
+ * 4. Always keeps at least ONE bot online, EXCEPT during rare 4–5 second all-bots-leave gaps.
+ * 5. If Ada unexpectedly disconnects for a NON-moderation reason, a sister joins as replacement.
  *    If disconnected by a moderation action (ban, whitelist, mod/admin kick, auth failure), NO replacement joins.
- * 5. Before ANY bot leaves (and strictly before the last bot leaves in an empty gap or SIGTERM shutdown),
+ * 6. Before ANY bot leaves (and strictly before the last bot leaves in an empty gap or SIGTERM shutdown),
  *    `/tick unfreeze` is dispatched while the socket is still writable and flushed before disconnect.
- * 6. Spatial variety (`together` / `apart` / `rendezvous`) driven purely by real pathfinding & physics.
- * 7. Private messages ONLY (`/msg` / `/tell` / `/w`) between online Ada + sister bots.
+ * 7. Spatial variety (`together` / `apart` / `rendezvous`) driven purely by real pathfinding & physics.
+ * 8. Private messages ONLY (`/msg` / `/tell` / `/w`) between online Ada + sister bots.
  */
 export class SistersOrchestrator {
   readonly seed: number;
@@ -46,8 +61,11 @@ export class SistersOrchestrator {
   private readonly sisters = new Map<string, BotInstance>();
   private readonly allBots = new Map<string, BotInstance>();
   private readonly maxActiveSisters: number;
+  private readonly pairAffinities: Map<string, number>;
 
   private currentScene: PresenceScene = 'ada_only';
+  private currentSessionBand: SessionDurationBand = 'medium';
+  private nextSceneChangeAt: number | null = null;
   private started = false;
   private shuttingDown = false;
   private inEmptyGap = false;
@@ -73,6 +91,10 @@ export class SistersOrchestrator {
     this.seed = sCfg.seed !== null ? sCfg.seed >>> 0 : crypto.randomBytes(4).readUInt32BE(0);
     this.rng = createSeededRng(this.seed);
     this.maxActiveSisters = Math.min(2, Math.max(1, sCfg.maxActiveSisters));
+    this.pairAffinities = buildSeededPairAffinities(
+      this.seed,
+      sCfg.roster.map((m) => m.name),
+    );
 
     this.audit = cfg.security.auditEnabled ? new AuditChain(cfg.security.auditLogPath) : null;
     this.discord = new DiscordNotifier(cfg.integrations.discord, this.logger);
@@ -173,22 +195,55 @@ export class SistersOrchestrator {
     return [...this.sisters.values()].filter((b) => b.isConnectingOrOnline());
   }
 
-  private getAvailableSisters(): BotInstance[] {
-    return [...this.sisters.values()].filter(
-      (b) => !b.isConnectingOrOnline() && !b.isBlockedByModeration(),
+  getSisterAvailability(now = Date.now()): SisterAvailabilitySnapshot[] {
+    return evaluateMultiDayAvailability(
+      this.seed,
+      this.options.config.sisters.roster,
+      this.options.config.sisters,
+      now,
     );
   }
 
-  private pickWeightedSisters(pool: BotInstance[], count: number): BotInstance[] {
+  private isSisterAway(name: string, now = Date.now()): boolean {
+    const entry = this.getSisterAvailability(now).find((a) => a.name === name);
+    return entry ? !entry.available : false;
+  }
+
+  private getAvailableSisters(options?: { includeAwayIfEmpty?: boolean; now?: number }): BotInstance[] {
+    const now = options?.now ?? Date.now();
+    const availMap = new Map(this.getSisterAvailability(now).map((a) => [a.name, a.available]));
+    const notBlocked = [...this.sisters.values()].filter(
+      (b) => !b.isConnectingOrOnline() && !b.isBlockedByModeration(),
+    );
+    const activeEligible = notBlocked.filter((b) => availMap.get(b.getName()) !== false);
+    if (activeEligible.length > 0 || !options?.includeAwayIfEmpty) {
+      return activeEligible;
+    }
+    return notBlocked;
+  }
+
+  private pickWeightedSisters(
+    pool: BotInstance[],
+    count: number,
+    existingPeers: BotInstance[] = this.getActiveOrConnectingSisters(),
+  ): BotInstance[] {
     const remaining = [...pool];
     const picked: BotInstance[] = [];
     const target = Math.min(count, remaining.length);
     while (picked.length < target && remaining.length > 0) {
-      const total = remaining.reduce((sum, b) => sum + b.profile.joinWeight, 0);
+      const peers = [...existingPeers, ...picked];
+      const weights = remaining.map((b) => {
+        if (peers.length === 0) return b.profile.joinWeight;
+        const avgAffinity =
+          peers.reduce((sum, peer) => sum + getPairAffinity(this.pairAffinities, b.getName(), peer.getName()), 0) /
+          peers.length;
+        return Math.max(0.05, b.profile.joinWeight * avgAffinity);
+      });
+      const total = weights.reduce((sum, w) => sum + w, 0);
       let roll = this.rng() * total;
       let idx = 0;
       for (let i = 0; i < remaining.length; i++) {
-        roll -= remaining[i].profile.joinWeight;
+        roll -= weights[i];
         if (roll <= 0) {
           idx = i;
           break;
@@ -401,7 +456,7 @@ export class SistersOrchestrator {
       return;
     }
 
-    const candidates = this.getAvailableSisters();
+    const candidates = this.getAvailableSisters({ includeAwayIfEmpty: true });
     if (candidates.length === 0) return;
 
     const delayMs = this.options.config.sisters.adaReplacementDelayMs;
@@ -413,7 +468,7 @@ export class SistersOrchestrator {
       this.replacementTimer = null;
       if (this.shuttingDown || this.inEmptyGap) return;
       if (this.getActiveOrConnectingSisters().length >= this.maxActiveSisters) return;
-      const available = this.getAvailableSisters();
+      const available = this.getAvailableSisters({ includeAwayIfEmpty: true });
       const [sub] = this.pickWeightedSisters(available, 1);
       if (!sub) return;
       this.nonModerationReplacements += 1;
@@ -427,12 +482,16 @@ export class SistersOrchestrator {
 
   /**
    * Select the next presence scene honoring the 24/7 Ada bias, hard cap of 2 active sisters,
+   * seeded multi-day absences, gentle momentum (fewer immediate identical rerolls),
    * and ensuring at least 1 bot stays online.
    */
   chooseNextScene(): PresenceScene {
     const sCfg = this.options.config.sisters;
     const adaAllowed = !this.ada.isBlockedByModeration();
-    const availableCount = [...this.sisters.values()].filter((s) => !s.isBlockedByModeration()).length;
+    const availMap = new Map(this.getSisterAvailability().map((a) => [a.name, a.available]));
+    const availableCount = [...this.sisters.values()].filter(
+      (s) => !s.isBlockedByModeration() && availMap.get(s.getName()) !== false,
+    ).length;
     const canHaveTwo = this.maxActiveSisters >= 2 && availableCount >= 2;
     const canHaveOne = availableCount >= 1;
 
@@ -448,13 +507,21 @@ export class SistersOrchestrator {
     }
 
     if (weighted.length === 0) return 'ada_only';
-    const total = weighted.reduce((acc, [, w]) => acc + w, 0);
+    // Gentle human momentum: avoid repeating the exact same scene back-to-back too often
+    const adjusted =
+      weighted.length > 1
+        ? weighted.map<[PresenceScene, number]>(([scene, w]) => [
+            scene,
+            scene === this.currentScene ? w * 0.65 : w,
+          ])
+        : weighted;
+    const total = adjusted.reduce((acc, [, w]) => acc + w, 0);
     let roll = this.rng() * total;
-    for (const [scene, w] of weighted) {
+    for (const [scene, w] of adjusted) {
       roll -= w;
       if (roll <= 0) return scene;
     }
-    return weighted[0][0];
+    return adjusted[0][0];
   }
 
   /**
@@ -512,13 +579,27 @@ export class SistersOrchestrator {
       toLeave.push(this.ada);
     }
 
-    if (activeSisters.length < desiredSisters) {
-      const needed = desiredSisters - activeSisters.length;
-      const picked = this.pickWeightedSisters(this.getAvailableSisters(), needed);
+    // Smoothly retire any active sister who entered a seeded multi-day break
+    const stayingActive: BotInstance[] = [];
+    for (const s of activeSisters) {
+      if (this.isSisterAway(s.getName())) {
+        toLeave.push(s);
+      } else {
+        stayingActive.push(s);
+      }
+    }
+
+    if (stayingActive.length < desiredSisters) {
+      const needed = desiredSisters - stayingActive.length;
+      const picked = this.pickWeightedSisters(
+        this.getAvailableSisters({ includeAwayIfEmpty: !wantAda && stayingActive.length === 0 }),
+        needed,
+        stayingActive,
+      );
       toJoin.push(...picked);
-    } else if (activeSisters.length > desiredSisters) {
-      const excess = activeSisters.length - desiredSisters;
-      const shuffled = [...activeSisters].sort(() => this.rng() - 0.5);
+    } else if (stayingActive.length > desiredSisters) {
+      const excess = stayingActive.length - desiredSisters;
+      const shuffled = [...stayingActive].sort(() => this.rng() - 0.5);
       toLeave.push(...shuffled.slice(0, excess));
     }
 
@@ -622,22 +703,28 @@ export class SistersOrchestrator {
     if (this.shuttingDown || this.inEmptyGap) return;
     if (this.sceneTimer) clearTimeout(this.sceneTimer);
     const sCfg = this.options.config.sisters;
-    const minMs = Math.round(
-      (this.currentScene.startsWith('ada_') ? sCfg.sceneMinMinutes : sCfg.adaBreakMinMinutes) * MS_PER_MIN,
+    const activeSisters = this.getActiveOrConnectingSisters();
+    const avgStayMultiplier =
+      activeSisters.length > 0
+        ? activeSisters.reduce((sum, s) => sum + s.profile.stayDurationMultiplier, 0) / activeSisters.length
+        : 1.0;
+
+    const { durationMs, band } = pickSceneDuration(this.currentScene, sCfg, avgStayMultiplier, this.rng);
+    this.currentSessionBand = band;
+    this.nextSceneChangeAt = Date.now() + durationMs;
+
+    this.logger.info(
+      `[Sisters] Next scene rotation in ${(durationMs / MS_PER_MIN).toFixed(1)}m (scene=${this.currentScene}, band=${band}, stayScale=${avgStayMultiplier.toFixed(2)})`,
     );
-    const maxMs = Math.round(
-      (this.currentScene.startsWith('ada_') ? sCfg.sceneMaxMinutes : sCfg.adaBreakMaxMinutes) * MS_PER_MIN,
-    );
-    const boundedMax = Math.max(minMs, maxMs);
-    const delay = minMs + Math.round(this.rng() * (boundedMax - minMs));
 
     this.sceneTimer = setTimeout(() => {
       this.sceneTimer = null;
+      this.nextSceneChangeAt = null;
       if (this.shuttingDown || this.inEmptyGap) return;
       void this.applyScene(this.chooseNextScene()).finally(() => {
         if (!this.shuttingDown && !this.inEmptyGap) this.scheduleNextScene();
       });
-    }, delay);
+    }, durationMs);
     this.sceneTimer.unref?.();
   }
 
@@ -677,6 +764,7 @@ export class SistersOrchestrator {
     this.sisterRecoveryTimers.clear();
     this.retryResetTimers.clear();
     this.sceneTimer = null;
+    this.nextSceneChangeAt = null;
     this.emptyGapScheduleTimer = null;
     this.emptyGapResumeTimer = null;
     this.replacementTimer = null;
@@ -688,13 +776,16 @@ export class SistersOrchestrator {
     this.started = true;
     this.shuttingDown = false;
 
+    const avail = this.getSisterAvailability();
+    const away = avail.filter((a) => !a.available).map((a) => `${a.name} (until ${a.awayUntil})`);
     this.logger.info(
-      `[Sisters] Starting orchestrator (seed=${this.seed}, maxActiveSisters=${this.maxActiveSisters}, roster=${[...this.sisters.keys()].join(', ')})`,
+      `[Sisters] Starting orchestrator (seed=${this.seed}, maxActiveSisters=${this.maxActiveSisters}, roster=${[...this.sisters.keys()].join(', ')}${away.length > 0 ? `, away=${away.join(', ')}` : ''})`,
     );
     this.recordAudit('sisters_start', 'SistersOrchestrator', {
       seed: this.seed,
       roster: [...this.sisters.keys()],
       maxActiveSisters: this.maxActiveSisters,
+      away,
     });
 
     this.privateChat.start();
@@ -741,6 +832,8 @@ export class SistersOrchestrator {
       enabled: true,
       seed: this.seed,
       scene: this.currentScene,
+      sessionBand: this.currentSessionBand,
+      nextSceneChangeAt: this.nextSceneChangeAt ? new Date(this.nextSceneChangeAt).toISOString() : null,
       formation: this.formation.getMode(),
       overallHealth,
       allActiveBotsHealthy,
@@ -749,6 +842,7 @@ export class SistersOrchestrator {
       adaOnline,
       inEmptyGap: this.inEmptyGap,
       bots,
+      sisterAvailability: this.getSisterAvailability(),
       privateMessagesSent: this.privateChat.getMessagesSent(),
       randomWordMessagesSent: this.privateChat.getRandomWordMessagesSent(),
       emptyGapsCompleted: this.emptyGapsCompleted,

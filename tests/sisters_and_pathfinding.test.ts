@@ -25,14 +25,18 @@ import { SecretVault } from '../app/security/vault.js';
 import {
   applyChatStyle,
   buildAdaProfile,
+  buildSeededPairAffinities,
   buildSisterProfile,
   classifyMessageIntent,
+  evaluateMultiDayAvailability,
   FormationCoordinator,
   generateRandomWordPhrase,
+  getPairAffinity,
   getPhraseStats,
   MessagePicker,
   PERSONAL_PHRASES,
   pickReplyCategories,
+  pickSceneDuration,
   PLAYER_PHRASES,
   PrivateChatCoordinator,
   SistersOrchestrator,
@@ -176,6 +180,7 @@ describe('Zero-teleport invariant across app/ pathfinder & Sisters modules', () 
       'app/sisters/phrases/alga.ts',
       'app/sisters/phrases/randomGenerator.ts',
       'app/sisters/phrases/index.ts',
+      'app/sisters/availability.ts',
       'app/sisters/formation.ts',
       'app/sisters/privateChat.ts',
       'app/sisters/botInstance.ts',
@@ -1028,5 +1033,140 @@ integrations:
     for (const key of referenced) {
       expect(envExample, `.env.example missing ${key}`).toMatch(new RegExp(`^${key}=`, 'm'));
     }
+  });
+});
+
+describe('Seeded multi-day sister absences, pair affinity & mixed-scale session bands (minutes to 2-3h)', () => {
+  it('deterministically assigns multi-day breaks per seed, varies across seeds, and keeps >= 2 sisters available', () => {
+    const cfg = getDefaultConfig().sisters;
+    const roster = cfg.roster.map((m) => ({ name: m.name, joinWeight: m.joinWeight }));
+    const now = Date.UTC(2026, 11, 29, 9, 0, 0);
+
+    const a1 = evaluateMultiDayAvailability(12345, roster, cfg, now);
+    const a2 = evaluateMultiDayAvailability(12345, roster, cfg, now);
+    expect(a1).toEqual(a2);
+
+    // Over 30 days, at least one sister takes a multi-day break and >= 2 always remain available
+    let sawAway = false;
+    const seenAwayNames = new Set<string>();
+    for (let day = 0; day < 30; day++) {
+      const snap = evaluateMultiDayAvailability(12345, roster, cfg, now + day * 86_400_000);
+      const availCount = snap.filter((s) => s.available).length;
+      expect(availCount).toBeGreaterThanOrEqual(2);
+      for (const s of snap) {
+        if (!s.available) {
+          sawAway = true;
+          seenAwayNames.add(s.name);
+          expect(s.reason).toBe('multi_day_break');
+          expect(s.awayUntil).not.toBeNull();
+        }
+      }
+    }
+    expect(sawAway).toBe(true);
+    expect(seenAwayNames.size).toBeGreaterThanOrEqual(2);
+
+    // Different seeds produce different break schedules across the month
+    const seq1 = Array.from({ length: 15 }, (_, d) =>
+      evaluateMultiDayAvailability(101, roster, cfg, now + d * 86_400_000)
+        .filter((s) => !s.available)
+        .map((s) => s.name)
+        .join(','),
+    ).join('|');
+    const seq2 = Array.from({ length: 15 }, (_, d) =>
+      evaluateMultiDayAvailability(90909, roster, cfg, now + d * 86_400_000)
+        .filter((s) => !s.available)
+        .map((s) => s.name)
+        .join(','),
+    ).join('|');
+    expect(seq1).not.toBe(seq2);
+  });
+
+  it('produces symmetric seeded pair affinities and mixes quick, medium, and 2-3 hour session bands', () => {
+    const names = ['Eve', 'Natasha', 'Clara', 'Alga'];
+    const aff = buildSeededPairAffinities(777, names);
+    expect(getPairAffinity(aff, 'Eve', 'Clara')).toBe(getPairAffinity(aff, 'Clara', 'Eve'));
+    expect(getPairAffinity(aff, 'Eve', 'Clara')).toBeGreaterThanOrEqual(0.45);
+    expect(getPairAffinity(aff, 'Eve', 'Clara')).toBeLessThanOrEqual(1.55);
+
+    const cfg = getDefaultConfig().sisters;
+    const rng = createSeededRng(2026);
+    const bands = new Set<string>();
+    let sawTwoToThreeHour = false;
+    for (let i = 0; i < 120; i++) {
+      const sample = pickSceneDuration('ada_plus_one', cfg, 1.0, rng);
+      bands.add(sample.band);
+      const mins = sample.durationMs / 60_000;
+      if (sample.band === 'long' && mins >= 120 && mins <= 180) {
+        sawTwoToThreeHour = true;
+      }
+    }
+    expect(bands).toEqual(new Set(['quick', 'medium', 'long']));
+    expect(sawTwoToThreeHour).toBe(true);
+
+    // Higher stayDurationMultiplier (Alga 1.2) yields longer session than Natasha (0.88) for same RNG roll
+    const shortStay = pickSceneDuration('ada_plus_one', cfg, 0.88, () => 0.9);
+    const longStay = pickSceneDuration('ada_plus_one', cfg, 1.2, () => 0.9);
+    expect(longStay.durationMs).toBeGreaterThan(shortStay.durationMs);
+  });
+
+  it('excludes away sisters in SistersOrchestrator, reports status fields, and validates new config bounds', async () => {
+    const dir = makeTmpDir();
+    const cfg = getDefaultConfig();
+    cfg.security.auditLogPath = path.join(dir, 'avail-audit.jsonl');
+    cfg.logging.file = path.join(dir, 'avail.log');
+    cfg.choreography.enabled = false;
+    cfg.world.tickFreeze.unfreezeFlushMs = 50;
+    cfg.sisters.enabled = true;
+    cfg.sisters.emptyGapEnabled = false;
+    cfg.sisters.privateChat.enabled = false;
+    cfg.sisters.multiDayAbsenceEnabled = true;
+    cfg.sisters.absenceChance = 1.0; // force a sister break in every window
+
+    // Pick a seed that puts a sister on break RIGHT NOW
+    let pickedSeed = 1;
+    let awayName: string | null = null;
+    for (let seed = 1; seed <= 50; seed++) {
+      const snap = evaluateMultiDayAvailability(seed, cfg.sisters.roster, cfg.sisters);
+      const away = snap.find((s) => !s.available);
+      if (away) {
+        pickedSeed = seed;
+        awayName = away.name;
+        break;
+      }
+    }
+    expect(awayName).not.toBeNull();
+    cfg.sisters.seed = pickedSeed;
+
+    const logger = createLogger({ level: 'error', prettyConsole: false });
+    const orch = new SistersOrchestrator({
+      config: cfg,
+      logger,
+      adapterFactory: (profile) => new MockSisterAdapter(profile.identity.username, true),
+    });
+
+    await orch.start();
+    await orch.applyScene('ada_plus_two');
+    const st = orch.getStatus();
+    expect(st.sessionBand).toMatch(/^(quick|medium|long)$/);
+    expect(st.nextSceneChangeAt).not.toBeNull();
+    expect(st.sisterAvailability.find((a) => a.name === awayName)?.available).toBe(false);
+    expect(st.bots.find((b) => b.name === awayName)?.connected).toBe(false);
+    expect(st.activeSisterCount).toBe(2);
+    await orch.stop('done');
+
+    // Invalid bounds rejected
+    const badCfgPath = path.join(dir, 'bad-sisters.yaml');
+    fs.writeFileSync(
+      badCfgPath,
+      `
+sisters:
+  longSessionMinMinutes: 200
+  longSessionMaxMinutes: 120
+`,
+      'utf8',
+    );
+    expect(() => loadConfig({ configPath: badCfgPath, resolveVaultSecrets: false })).toThrow(
+      /longSessionMinMinutes/,
+    );
   });
 });
