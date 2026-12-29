@@ -33,7 +33,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "bedrock-protocol": "3.59.0",
+    "bedrock-protocol": "^3.62.0",
     "mineflayer": "^4.39.1",
     "mineflayer-pathfinder": "^2.4.5",
     "random-words": "^2.0.1",
@@ -46,5 +46,10 @@
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "bedrock-protocol": {
+      "prismarine-xbox-services": "https://codeload.github.com/PrismarineJS/prismarine-xbox-services/tar.gz/052a9676f514c5470a723651b1dbb1adcf238944"
+    }
   }
 }

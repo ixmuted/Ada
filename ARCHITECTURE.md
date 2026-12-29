@@ -2,7 +2,7 @@
 
 ## 1. Key Findings from PrismarineJS Internals (Dec 2026)
 
-During development, the installed `mineflayer@4.39.1`, `prismarine-physics`, `minecraft-data`, and `bedrock-protocol@3.59.0` packages were inspected directly:
+During development, the installed `mineflayer@4.39.1`, `prismarine-physics`, `minecraft-data`, and `bedrock-protocol@3.62.0` packages were inspected directly:
 
 1. **`prismarine-physics` lacks Spectator/Creative flight simulation**
    - `prismarine-physics/index.js` simulates walking, liquid, and elytra physics — it does **not** simulate `abilities.flying`. Leaving `bot.physicsEnabled = true` in Spectator mode applies survival gravity and wall collisions.
@@ -22,9 +22,9 @@ During development, the installed `mineflayer@4.39.1`, `prismarine-physics`, `mi
    - Minecraft `1.19.3+` replaced `player_info` with `player_info_update` (bitmask entry schema). Raw listeners expecting `packet.data[].gamemode` crash or fail silently.
    - **Solution:** Uses Mineflayer's native `game` plugin (`bot.game.gameMode` and `bot.players[name]?.gamemode`), which supports MC `1.8` – `26.1` including `1.20.5+` `worldState`.
 
-4. **`bedrock-protocol` transport & npm 12 `EALLOWGIT`**
-   - `bedrock-protocol` `3.60.0`–`3.62.0` depend on an unpublished Git commit of `prismarine-xbox-services`, which npm 12 rejects under default `allow-git` policy (`EALLOWGIT`).
-   - **Solution:** Pinned `bedrock-protocol` to `3.59.0` (registry-only, zero Git deps, supports up to `1.26.0` / `26.10`) using pure-JS `jsp-raknet` transport by default so no C++/Rust compiler is required.
+4. **`bedrock-protocol` transport & `prismarine-xbox-services` override**
+   - `bedrock-protocol` `3.60.0`–`3.62.0` depend on an unpublished Git commit of `prismarine-xbox-services` (`github:PrismarineJS/prismarine-xbox-services#052a9676f514c5470a723651b1dbb1adcf238944`), which npm 12 rejects under default `allow-git` policy (`EALLOWGIT`) and which fails without Git/SSH in Alpine containers.
+   - **Solution:** Upgraded to `bedrock-protocol@^3.62.0` (native `1.26.70` support) with a `package.json` `overrides` entry resolving `prismarine-xbox-services` to its immutable GitHub HTTPS tarball (`codeload.github.com/.../tar.gz/052a9676f514c5470a723651b1dbb1adcf238944`) with `sha512` lockfile integrity, while keeping pure-JS `jsp-raknet` transport by default so no C++/Rust compiler is required.
    - Uses `player_auth_input` packets matching `bedrock_1.21.93` `InputFlag` bit names with `delta = nextPos - prevPos` and `mode: 'normal'` semantics (never teleport).
 
 5. **Minecraft mouse sensitivity GCD & float32 yaw precision**

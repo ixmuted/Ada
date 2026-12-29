@@ -11,7 +11,7 @@ Ada is built for **private, authorized Minecraft servers** (Vanilla, Paper, Fabr
 
 - **Cross-Edition PrismarineJS Adapters**
   - **Java Edition (`mineflayer` `4.39.1`):** Supports MC `1.8` – `26.1` (including `1.21.11` & `26.1`), native SRV DNS resolution, `microsoft` MSA or `offline` auth, version-aware `gameMode` tracking, and a fix for Mineflayer's `1.20.3+` UUID `resource_pack_receive` double-packet bug.
-  - **Bedrock Edition (`bedrock-protocol` `3.59.0`):** Pure-JS `jsp-raknet` transport (no C++/Rust toolchain required), Xbox/MSA or `offline` auth, `player_auth_input` tick-paced movement (no teleport mode).
+  - **Bedrock Edition (`bedrock-protocol` `3.62.0`):** Pure-JS `jsp-raknet` transport (no C++/Rust toolchain required), Xbox/MSA or `offline` auth, `player_auth_input` tick-paced movement (no teleport mode).
 - **Real 20 Hz Spectator Flight Physics (Zero Teleports)**
   - Compensates for `prismarine-physics` missing `abilities.flying` simulation — no survival gravity drift, no wall snags, no `/tp` commands, and no position jumps.
   - Uses exact Mineflayer/Java yaw basis equations, velocity damping (`0.91` horizontal / `0.6` vertical), soft 3D geofence steering, and defensive delta clamping.
@@ -104,7 +104,7 @@ Private local overrides can be stored in `config/*.local.yaml` or `.env` (both g
 
 ### Using Official Microsoft Authentication
 
-Set `auth: "microsoft"` in `config/bot.yaml` (or `ADA_BOT_AUTH=microsoft` in `.env`). On first run, Ada logs a Microsoft/Xbox device-code URL & code in your terminal via `prismarine-auth` and caches tokens under `bot.authCacheDir` (mode `0700`, git-ignored). See [docs/BEDROCK_AND_AUTH.md](docs/BEDROCK_AND_AUTH.md) for Java (`26.1` max via `mineflayer@4.39.1` vs Dec 2026 official `26.4.1`), Bedrock (`1.26.70` max via `bedrock-protocol@3.59.0` vs official `26.71`), mobile platform Title IDs, and the upstream `prismarine-auth` #182 note.
+Set `auth: "microsoft"` in `config/bot.yaml` (or `ADA_BOT_AUTH=microsoft` in `.env`). On first run, Ada logs a Microsoft/Xbox device-code URL & code in your terminal via `prismarine-auth` and caches tokens under `bot.authCacheDir` (mode `0700`, git-ignored). See [docs/BEDROCK_AND_AUTH.md](docs/BEDROCK_AND_AUTH.md) for Java (`26.1` max via `mineflayer@4.39.1` vs Dec 2026 official `26.4.1`), Bedrock (`1.26.70` max via `bedrock-protocol@3.62.0` vs official `26.71`), mobile platform Title IDs, and the upstream `prismarine-auth` #182 note.
 
 ### Using Encrypted Vault References
 
