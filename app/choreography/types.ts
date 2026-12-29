@@ -33,7 +33,17 @@ export type MotionPrimitive =
     }
   | {
       kind: 'path';
-      shape: 'figure8' | 'diamond' | 'square' | 'triangle' | 'slalom' | 'zigzag' | 'trefoil' | 'infinity' | 'spiral_up' | 'spiral_down';
+      shape:
+        | 'figure8'
+        | 'diamond'
+        | 'square'
+        | 'triangle'
+        | 'slalom'
+        | 'zigzag'
+        | 'trefoil'
+        | 'infinity'
+        | 'spiral_up'
+        | 'spiral_down';
       minMs: number;
       maxMs: number;
       sprint?: boolean;
@@ -77,13 +87,33 @@ export type MotionPrimitive =
     }
   | {
       kind: 'imperfection';
-      variant: 'hesitate' | 'overshoot' | 'mid_turn' | 'early_stop' | 'glance_back' | 'speed_wobble' | 'alt_dip' | 'drift_recover' | 'double_check' | 'hover_reset';
+      variant:
+        | 'hesitate'
+        | 'overshoot'
+        | 'mid_turn'
+        | 'early_stop'
+        | 'glance_back'
+        | 'speed_wobble'
+        | 'alt_dip'
+        | 'drift_recover'
+        | 'double_check'
+        | 'hover_reset';
       minMs: number;
       maxMs: number;
     }
   | {
       kind: 'cinematic';
-      shot: 'dolly_in' | 'dolly_out' | 'crane_up' | 'crane_down' | 'establishing' | 'tracking_pan' | 'low_rise' | 'birds_eye' | 'parallax' | 'rack_focus';
+      shot:
+        | 'dolly_in'
+        | 'dolly_out'
+        | 'crane_up'
+        | 'crane_down'
+        | 'establishing'
+        | 'tracking_pan'
+        | 'low_rise'
+        | 'birds_eye'
+        | 'parallax'
+        | 'rack_focus';
       minMs: number;
       maxMs: number;
     }

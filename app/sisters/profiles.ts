@@ -37,10 +37,30 @@ const NAMED_PRESETS: Record<string, NamedBotPreset> = {
       utility: 1.3,
     },
     energyTransitions: {
-      active: [['active', 0.3], ['cruise', 0.45], ['observe', 0.2], ['rest', 0.05]],
-      cruise: [['active', 0.15], ['cruise', 0.5], ['observe', 0.25], ['rest', 0.1]],
-      observe: [['active', 0.1], ['cruise', 0.35], ['observe', 0.4], ['rest', 0.15]],
-      rest: [['active', 0.15], ['cruise', 0.35], ['observe', 0.3], ['rest', 0.2]],
+      active: [
+        ['active', 0.3],
+        ['cruise', 0.45],
+        ['observe', 0.2],
+        ['rest', 0.05],
+      ],
+      cruise: [
+        ['active', 0.15],
+        ['cruise', 0.5],
+        ['observe', 0.25],
+        ['rest', 0.1],
+      ],
+      observe: [
+        ['active', 0.1],
+        ['cruise', 0.35],
+        ['observe', 0.4],
+        ['rest', 0.15],
+      ],
+      rest: [
+        ['active', 0.15],
+        ['cruise', 0.35],
+        ['observe', 0.3],
+        ['rest', 0.2],
+      ],
     },
     formationBias: { together: 0.4, apart: 0.25, rendezvous: 0.35 },
     chatStyle: {
@@ -75,10 +95,30 @@ const NAMED_PRESETS: Record<string, NamedBotPreset> = {
       utility: 0.8,
     },
     energyTransitions: {
-      active: [['active', 0.55], ['cruise', 0.25], ['observe', 0.17], ['rest', 0.03]],
-      cruise: [['active', 0.4], ['cruise', 0.3], ['observe', 0.25], ['rest', 0.05]],
-      observe: [['active', 0.35], ['cruise', 0.3], ['observe', 0.28], ['rest', 0.07]],
-      rest: [['active', 0.5], ['cruise', 0.3], ['observe', 0.15], ['rest', 0.05]],
+      active: [
+        ['active', 0.55],
+        ['cruise', 0.25],
+        ['observe', 0.17],
+        ['rest', 0.03],
+      ],
+      cruise: [
+        ['active', 0.4],
+        ['cruise', 0.3],
+        ['observe', 0.25],
+        ['rest', 0.05],
+      ],
+      observe: [
+        ['active', 0.35],
+        ['cruise', 0.3],
+        ['observe', 0.28],
+        ['rest', 0.07],
+      ],
+      rest: [
+        ['active', 0.5],
+        ['cruise', 0.3],
+        ['observe', 0.15],
+        ['rest', 0.05],
+      ],
     },
     formationBias: { together: 0.3, apart: 0.25, rendezvous: 0.45 },
     chatStyle: {
@@ -113,10 +153,30 @@ const NAMED_PRESETS: Record<string, NamedBotPreset> = {
       utility: 1.45,
     },
     energyTransitions: {
-      active: [['active', 0.5], ['cruise', 0.35], ['observe', 0.1], ['rest', 0.05]],
-      cruise: [['active', 0.3], ['cruise', 0.48], ['observe', 0.12], ['rest', 0.1]],
-      observe: [['active', 0.2], ['cruise', 0.45], ['observe', 0.25], ['rest', 0.1]],
-      rest: [['active', 0.25], ['cruise', 0.4], ['observe', 0.15], ['rest', 0.2]],
+      active: [
+        ['active', 0.5],
+        ['cruise', 0.35],
+        ['observe', 0.1],
+        ['rest', 0.05],
+      ],
+      cruise: [
+        ['active', 0.3],
+        ['cruise', 0.48],
+        ['observe', 0.12],
+        ['rest', 0.1],
+      ],
+      observe: [
+        ['active', 0.2],
+        ['cruise', 0.45],
+        ['observe', 0.25],
+        ['rest', 0.1],
+      ],
+      rest: [
+        ['active', 0.25],
+        ['cruise', 0.4],
+        ['observe', 0.15],
+        ['rest', 0.2],
+      ],
     },
     formationBias: { together: 0.15, apart: 0.6, rendezvous: 0.25 },
     chatStyle: {
@@ -151,10 +211,30 @@ const NAMED_PRESETS: Record<string, NamedBotPreset> = {
       utility: 1.0,
     },
     energyTransitions: {
-      active: [['active', 0.3], ['cruise', 0.4], ['observe', 0.22], ['rest', 0.08]],
-      cruise: [['active', 0.18], ['cruise', 0.48], ['observe', 0.26], ['rest', 0.08]],
-      observe: [['active', 0.12], ['cruise', 0.35], ['observe', 0.42], ['rest', 0.11]],
-      rest: [['active', 0.2], ['cruise', 0.38], ['observe', 0.27], ['rest', 0.15]],
+      active: [
+        ['active', 0.3],
+        ['cruise', 0.4],
+        ['observe', 0.22],
+        ['rest', 0.08],
+      ],
+      cruise: [
+        ['active', 0.18],
+        ['cruise', 0.48],
+        ['observe', 0.26],
+        ['rest', 0.08],
+      ],
+      observe: [
+        ['active', 0.12],
+        ['cruise', 0.35],
+        ['observe', 0.42],
+        ['rest', 0.11],
+      ],
+      rest: [
+        ['active', 0.2],
+        ['cruise', 0.38],
+        ['observe', 0.27],
+        ['rest', 0.15],
+      ],
     },
     formationBias: { together: 0.55, apart: 0.1, rendezvous: 0.35 },
     chatStyle: {
@@ -190,10 +270,30 @@ const NAMED_PRESETS: Record<string, NamedBotPreset> = {
     },
     // Wildcard transitions: drifts randomly between rest, observe, and sudden bursts
     energyTransitions: {
-      active: [['active', 0.2], ['cruise', 0.2], ['observe', 0.3], ['rest', 0.3]],
-      cruise: [['active', 0.25], ['cruise', 0.25], ['observe', 0.25], ['rest', 0.25]],
-      observe: [['active', 0.2], ['cruise', 0.2], ['observe', 0.3], ['rest', 0.3]],
-      rest: [['active', 0.3], ['cruise', 0.15], ['observe', 0.25], ['rest', 0.3]],
+      active: [
+        ['active', 0.2],
+        ['cruise', 0.2],
+        ['observe', 0.3],
+        ['rest', 0.3],
+      ],
+      cruise: [
+        ['active', 0.25],
+        ['cruise', 0.25],
+        ['observe', 0.25],
+        ['rest', 0.25],
+      ],
+      observe: [
+        ['active', 0.2],
+        ['cruise', 0.2],
+        ['observe', 0.3],
+        ['rest', 0.3],
+      ],
+      rest: [
+        ['active', 0.3],
+        ['cruise', 0.15],
+        ['observe', 0.25],
+        ['rest', 0.3],
+      ],
     },
     formationBias: { together: 0.33, apart: 0.34, rendezvous: 0.33 },
     chatStyle: {

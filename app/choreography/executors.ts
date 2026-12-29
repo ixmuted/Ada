@@ -1,12 +1,6 @@
 import { findSpectatorPath3D } from '../world/pathfinder.js';
 import type { ControlKey } from '../adapters/types.js';
-import {
-  clampPitchRad,
-  lookAtOrientation,
-  OrnsteinUhlenbeck,
-  sampleNaturalDelay,
-  wrapAngleRad,
-} from './math.js';
+import { clampPitchRad, lookAtOrientation, OrnsteinUhlenbeck, sampleNaturalDelay, wrapAngleRad } from './math.js';
 import type { ChoreographyAction, ExecutionContext } from './types.js';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -282,9 +276,19 @@ export async function executeChoreographyAction(
         const start = ctx.getOrientation() ?? { yaw: 0, pitch: 0 };
         if (p.nods && p.nods > 0) {
           for (let i = 0; i < p.nods && ctx.isAlive(); i++) {
-            await ctx.smoothLookTo(start.yaw, clampPitchRad(start.pitch - 0.22, ctx.pitchMinDeg, ctx.pitchMaxDeg), 260, 'sine');
+            await ctx.smoothLookTo(
+              start.yaw,
+              clampPitchRad(start.pitch - 0.22, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              260,
+              'sine',
+            );
             await ctx.sleep(100);
-            await ctx.smoothLookTo(start.yaw, clampPitchRad(start.pitch + 0.14, ctx.pitchMinDeg, ctx.pitchMaxDeg), 260, 'sine');
+            await ctx.smoothLookTo(
+              start.yaw,
+              clampPitchRad(start.pitch + 0.14, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              260,
+              'sine',
+            );
             await ctx.sleep(100);
           }
           await ctx.smoothLookTo(start.yaw, start.pitch, 240, 'quintic');
@@ -307,7 +311,12 @@ export async function executeChoreographyAction(
           const cur = ctx.getOrientation() ?? start;
           const targetYaw = wrapAngleRad(cur.yaw + pickRange(p.yawDeltaDeg, rng) * DEG_TO_RAD);
           const targetPitch = clampPitchRad(pickRange(p.pitchDeg, rng) * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg);
-          await ctx.smoothLookTo(targetYaw, targetPitch, sampleNaturalDelay(p.durationMs[0], p.durationMs[1], rng), p.easing);
+          await ctx.smoothLookTo(
+            targetYaw,
+            targetPitch,
+            sampleNaturalDelay(p.durationMs[0], p.durationMs[1], rng),
+            p.easing,
+          );
           if (!(await ctx.sleep(sampleNaturalDelay(p.holdMs[0], p.holdMs[1], rng)))) break;
         }
         if (p.returnToStart && ctx.isAlive()) {
@@ -350,17 +359,37 @@ export async function executeChoreographyAction(
         if (p.behavior === 'look' || p.behavior === 'glance') {
           const prev = ctx.getOrientation() ?? { yaw: 0, pitch: 0 };
           const orient = lookAtOrientation(selfPos, primary.position);
-          await ctx.smoothLookTo(orient.yaw, clampPitchRad(orient.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg), 650, 'quintic');
+          await ctx.smoothLookTo(
+            orient.yaw,
+            clampPitchRad(orient.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+            650,
+            'quintic',
+          );
           await ctx.sleep(sampleNaturalDelay(p.minMs, p.maxMs, rng));
           if (p.behavior === 'glance' && ctx.isAlive()) {
             await ctx.smoothLookTo(prev.yaw, prev.pitch, 550, 'sine');
           }
         } else if (p.behavior === 'nod') {
           const orient = lookAtOrientation(selfPos, primary.position);
-          await ctx.smoothLookTo(orient.yaw, clampPitchRad(orient.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg), 550, 'quintic');
+          await ctx.smoothLookTo(
+            orient.yaw,
+            clampPitchRad(orient.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+            550,
+            'quintic',
+          );
           for (let i = 0; i < 2 && ctx.isAlive(); i++) {
-            await ctx.smoothLookTo(orient.yaw, clampPitchRad(orient.pitch - 0.2, ctx.pitchMinDeg, ctx.pitchMaxDeg), 220, 'sine');
-            await ctx.smoothLookTo(orient.yaw, clampPitchRad(orient.pitch + 0.1, ctx.pitchMinDeg, ctx.pitchMaxDeg), 220, 'sine');
+            await ctx.smoothLookTo(
+              orient.yaw,
+              clampPitchRad(orient.pitch - 0.2, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              220,
+              'sine',
+            );
+            await ctx.smoothLookTo(
+              orient.yaw,
+              clampPitchRad(orient.pitch + 0.1, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              220,
+              'sine',
+            );
           }
         } else if (p.behavior === 'group_center') {
           const withPos = players.filter((pl) => pl.position !== null);
@@ -374,7 +403,12 @@ export async function executeChoreographyAction(
           );
           const center = { x: avg.x / withPos.length, y: avg.y / withPos.length, z: avg.z / withPos.length };
           const orient = lookAtOrientation(selfPos, center);
-          await ctx.smoothLookTo(orient.yaw, clampPitchRad(orient.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg), 800, 'quintic');
+          await ctx.smoothLookTo(
+            orient.yaw,
+            clampPitchRad(orient.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+            800,
+            'quintic',
+          );
           await ctx.sleep(sampleNaturalDelay(p.minMs, p.maxMs, rng));
         } else if (p.behavior === 'dual_pan' && players.length >= 2) {
           const p2 = players.find((pl) => pl.username !== primary.username && pl.position !== null);
@@ -425,7 +459,12 @@ export async function executeChoreographyAction(
         const dur = sampleNaturalDelay(p.minMs, p.maxMs, rng);
         if (p.pitchDeg) {
           const cur = ctx.getOrientation() ?? { yaw: 0, pitch: 0 };
-          await ctx.smoothLookTo(cur.yaw, clampPitchRad(pickRange(p.pitchDeg, rng) * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg), 700, 'sine');
+          await ctx.smoothLookTo(
+            cur.yaw,
+            clampPitchRad(pickRange(p.pitchDeg, rng) * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+            700,
+            'sine',
+          );
         }
         if (!p.microBreath) {
           await ctx.sleep(dur);
@@ -470,7 +509,12 @@ export async function executeChoreographyAction(
           case 'mid_turn':
             ctx.setControls(['forward'], true);
             await ctx.sleep(Math.round(dur * 0.45));
-            await ctx.smoothLookTo(wrapAngleRad(cur.yaw + (rng() < 0.5 ? 50 : -50) * DEG_TO_RAD), cur.pitch, 450, 'quintic');
+            await ctx.smoothLookTo(
+              wrapAngleRad(cur.yaw + (rng() < 0.5 ? 50 : -50) * DEG_TO_RAD),
+              cur.pitch,
+              450,
+              'quintic',
+            );
             await ctx.sleep(Math.round(dur * 0.55));
             break;
           case 'early_stop':
@@ -480,7 +524,12 @@ export async function executeChoreographyAction(
             await ctx.sleep(Math.round(dur * 0.65));
             break;
           case 'glance_back':
-            await ctx.smoothLookTo(wrapAngleRad(cur.yaw + (rng() < 0.5 ? 45 : -45) * DEG_TO_RAD), cur.pitch, 400, 'cubic');
+            await ctx.smoothLookTo(
+              wrapAngleRad(cur.yaw + (rng() < 0.5 ? 45 : -45) * DEG_TO_RAD),
+              cur.pitch,
+              400,
+              'cubic',
+            );
             await ctx.sleep(Math.round(dur * 0.45));
             await ctx.smoothLookTo(cur.yaw, cur.pitch, 450, 'quintic');
             break;
@@ -528,22 +577,42 @@ export async function executeChoreographyAction(
         switch (p.shot) {
           case 'dolly_in':
             ctx.setControls(['forward'], true);
-            await ctx.smoothLookTo(cur.yaw, clampPitchRad(cur.pitch - 0.05, ctx.pitchMinDeg, ctx.pitchMaxDeg), dur, 'sine');
+            await ctx.smoothLookTo(
+              cur.yaw,
+              clampPitchRad(cur.pitch - 0.05, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              dur,
+              'sine',
+            );
             await ctx.sleep(dur);
             break;
           case 'dolly_out':
             ctx.setControls(['back'], true);
-            await ctx.smoothLookTo(cur.yaw, clampPitchRad(cur.pitch + 0.08, ctx.pitchMinDeg, ctx.pitchMaxDeg), dur, 'sine');
+            await ctx.smoothLookTo(
+              cur.yaw,
+              clampPitchRad(cur.pitch + 0.08, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              dur,
+              'sine',
+            );
             await ctx.sleep(dur);
             break;
           case 'crane_up':
             ctx.setControls(['jump'], true);
-            await ctx.smoothLookTo(cur.yaw, clampPitchRad(-22 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg), dur, 'cubic');
+            await ctx.smoothLookTo(
+              cur.yaw,
+              clampPitchRad(-22 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              dur,
+              'cubic',
+            );
             await ctx.sleep(dur);
             break;
           case 'crane_down':
             ctx.setControls(['sneak'], true);
-            await ctx.smoothLookTo(cur.yaw, clampPitchRad(2 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg), dur, 'cubic');
+            await ctx.smoothLookTo(
+              cur.yaw,
+              clampPitchRad(2 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              dur,
+              'cubic',
+            );
             await ctx.sleep(dur);
             break;
           case 'establishing':
@@ -558,12 +627,22 @@ export async function executeChoreographyAction(
             break;
           case 'low_rise':
             ctx.setControls(['forward', 'jump'], true);
-            await ctx.smoothLookTo(cur.yaw, clampPitchRad(28 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg), dur, 'quintic');
+            await ctx.smoothLookTo(
+              cur.yaw,
+              clampPitchRad(28 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              dur,
+              'quintic',
+            );
             await ctx.sleep(dur);
             break;
           case 'birds_eye':
             ctx.setControls(['back', 'sneak'], true);
-            await ctx.smoothLookTo(cur.yaw, clampPitchRad(-58 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg), dur, 'quintic');
+            await ctx.smoothLookTo(
+              cur.yaw,
+              clampPitchRad(-58 * DEG_TO_RAD, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              dur,
+              'quintic',
+            );
             await ctx.sleep(dur);
             break;
           case 'parallax':
@@ -575,7 +654,12 @@ export async function executeChoreographyAction(
             break;
           case 'rack_focus':
             await ctx.sleep(Math.round(dur * 0.35));
-            await ctx.smoothLookTo(wrapAngleRad(cur.yaw + 42 * DEG_TO_RAD), clampPitchRad(cur.pitch - 0.15, ctx.pitchMinDeg, ctx.pitchMaxDeg), 550, 'quintic');
+            await ctx.smoothLookTo(
+              wrapAngleRad(cur.yaw + 42 * DEG_TO_RAD),
+              clampPitchRad(cur.pitch - 0.15, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              550,
+              'quintic',
+            );
             await ctx.sleep(Math.round(dur * 0.45));
             break;
         }
@@ -607,7 +691,12 @@ export async function executeChoreographyAction(
             await ctx.smoothLookTo(cur.yaw, 0, 650, 'quintic');
             break;
           case 'yaw_normalize':
-            await ctx.smoothLookTo(wrapAngleRad(cur.yaw), clampPitchRad(cur.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg), 500, 'sine');
+            await ctx.smoothLookTo(
+              wrapAngleRad(cur.yaw),
+              clampPitchRad(cur.pitch, ctx.pitchMinDeg, ctx.pitchMaxDeg),
+              500,
+              'sine',
+            );
             break;
           case 'perimeter_peek': {
             const anchor = ctx.getAnchor();

@@ -29,11 +29,7 @@ export function deriveAesKey(passphrase: string, salt: Buffer): Buffer {
  * Encrypt UTF-8 plaintext or raw Buffer using AES-256-GCM with an explicit 256-bit key.
  * Returns a versioned authenticated envelope string: `v1:raw:<iv>:<tag>:<ciphertext>` (base64).
  */
-export function encryptAesGcmWithKey(
-  plaintext: string | Buffer,
-  key: Buffer,
-  aad?: string | Buffer,
-): string {
+export function encryptAesGcmWithKey(plaintext: string | Buffer, key: Buffer, aad?: string | Buffer): string {
   if (key.length !== KEY_BYTES) {
     throw new Error(`AES-256-GCM requires a ${KEY_BYTES}-byte key, got ${key.length}`);
   }
@@ -45,23 +41,15 @@ export function encryptAesGcmWithKey(
   const input = Buffer.isBuffer(plaintext) ? plaintext : Buffer.from(plaintext, 'utf8');
   const ciphertext = Buffer.concat([cipher.update(input), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return [
-    ENVELOPE_VERSION,
-    'raw',
-    iv.toString('base64'),
-    tag.toString('base64'),
-    ciphertext.toString('base64'),
-  ].join(':');
+  return [ENVELOPE_VERSION, 'raw', iv.toString('base64'), tag.toString('base64'), ciphertext.toString('base64')].join(
+    ':',
+  );
 }
 
 /**
  * Decrypt an envelope produced by {@link encryptAesGcmWithKey}.
  */
-export function decryptAesGcmWithKey(
-  envelope: string,
-  key: Buffer,
-  aad?: string | Buffer,
-): Buffer {
+export function decryptAesGcmWithKey(envelope: string, key: Buffer, aad?: string | Buffer): Buffer {
   if (key.length !== KEY_BYTES) {
     throw new Error(`AES-256-GCM requires a ${KEY_BYTES}-byte key, got ${key.length}`);
   }

@@ -55,10 +55,7 @@ export function clampSpectatorSpeedMultiplier(multiplier = 1.0): number {
  * it instructs the server to teleport the player directly to the target entity UUID, so Ada
  * intentionally keeps it disabled and tracks entities smoothly through camera + flight physics instead.
  */
-export function getSpectatorCapabilities(
-  edition: PlatformEdition,
-  gameMode: GameMode,
-): ModeMovementCapabilities {
+export function getSpectatorCapabilities(edition: PlatformEdition, gameMode: GameMode): ModeMovementCapabilities {
   const isSpectator = gameMode === 'spectator';
   const isCreative = gameMode === 'creative';
   const isJava = edition === 'java';
@@ -138,10 +135,7 @@ export function stepSpectatorFlight(input: SpectatorPhysicsInput): SpectatorPhys
   }
 
   // Defensive per-tick velocity clamp (prevents runaway velocity while honoring scroll-speed range)
-  const maxDelta = Math.min(
-    ABSOLUTE_MAX_DELTA_PER_TICK,
-    BASE_MAX_DELTA_PER_TICK * Math.max(1, speedMultiplier),
-  );
+  const maxDelta = Math.min(ABSOLUTE_MAX_DELTA_PER_TICK, BASE_MAX_DELTA_PER_TICK * Math.max(1, speedMultiplier));
   const speed = Math.hypot(vx, vy, vz);
   if (speed > maxDelta) {
     const factor = maxDelta / speed;

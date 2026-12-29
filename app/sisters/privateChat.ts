@@ -250,10 +250,7 @@ export class PrivateChatCoordinator {
   private computeTypingDelay(message: string, typingSpeedFactor: number): number {
     const raw = Math.round(message.length * this.config.typingMsPerChar * typingSpeedFactor);
     const jitter = Math.round((this.rng() * 0.6 + 0.7) * 600);
-    return Math.max(
-      this.config.minReplyDelayMs,
-      Math.min(this.config.maxReplyDelayMs, raw + jitter),
-    );
+    return Math.max(this.config.minReplyDelayMs, Math.min(this.config.maxReplyDelayMs, raw + jitter));
   }
 
   /**
@@ -343,11 +340,7 @@ export class PrivateChatCoordinator {
     this.loopTimer.unref?.();
   }
 
-  async triggerContextual(
-    senderName: string,
-    categories: PhraseCategory[],
-    allowReply = false,
-  ): Promise<boolean> {
+  async triggerContextual(senderName: string, categories: PhraseCategory[], allowReply = false): Promise<boolean> {
     if (!this.config.enabled) return false;
     const online = this.getEligibleOnline();
     if (online.length < 2) return false;
@@ -417,13 +410,8 @@ export class PrivateChatCoordinator {
       categories = sender.profile.chatStyle.favoriteCategories;
     }
 
-    const willReply =
-      this.rng() < this.config.replyChance * recipient.profile.chatStyle.replyTendency;
-    const maxFollowUps = willReply
-      ? this.rng() < this.config.secondReplyChance
-        ? 2
-        : 1
-      : 0;
+    const willReply = this.rng() < this.config.replyChance * recipient.profile.chatStyle.replyTendency;
+    const maxFollowUps = willReply ? (this.rng() < this.config.secondReplyChance ? 2 : 1) : 0;
 
     return this.sendTurn(sender, recipient, categories, maxFollowUps, !forcedCategories);
   }
@@ -602,14 +590,7 @@ export class PrivateChatCoordinator {
       recipient.profile.name,
     );
 
-    const ok = await this.dispatchWhisper(
-      sender,
-      recipient,
-      styled,
-      chosen.category,
-      chosen.source,
-      topicState.topic,
-    );
+    const ok = await this.dispatchWhisper(sender, recipient, styled, chosen.category, chosen.source, topicState.topic);
     if (!ok) return false;
 
     if (chosen.category === 'brb_leave') {
@@ -630,4 +611,3 @@ export class PrivateChatCoordinator {
     return true;
   }
 }
-

@@ -319,12 +319,12 @@ describe('3D Voxel A* pathfinder & Spectator capabilities', () => {
       return x === 5 && y >= 76 && y <= 84 && z >= -4 && z <= 4;
     };
 
-    const result = findSpectatorPath3D(
-      { x: 0.5, y: 80.5, z: 0.5 },
-      { x: 10.5, y: 80.5, z: 0.5 },
-      isWall,
-      { preferOpenAir: true, solidPenalty: 25, allowPhaseFallback: true, maxExpansions: 2500 },
-    );
+    const result = findSpectatorPath3D({ x: 0.5, y: 80.5, z: 0.5 }, { x: 10.5, y: 80.5, z: 0.5 }, isWall, {
+      preferOpenAir: true,
+      solidPenalty: 25,
+      allowPhaseFallback: true,
+      maxExpansions: 2500,
+    });
 
     expect(result.status).toBe('ok');
     expect(result.usedPhaseThrough).toBe(false);
@@ -341,12 +341,11 @@ describe('3D Voxel A* pathfinder & Spectator capabilities', () => {
       const z = Math.floor(p.z);
       return Math.abs(x) === 2 || Math.abs(y - 80) === 2 || Math.abs(z) === 2;
     };
-    const res = findSpectatorPath3D(
-      { x: 0.5, y: 80.5, z: 0.5 },
-      { x: 8.5, y: 80.5, z: 0.5 },
-      enclosed,
-      { preferOpenAir: true, allowPhaseFallback: false, maxExpansions: 600 },
-    );
+    const res = findSpectatorPath3D({ x: 0.5, y: 80.5, z: 0.5 }, { x: 8.5, y: 80.5, z: 0.5 }, enclosed, {
+      preferOpenAir: true,
+      allowPhaseFallback: false,
+      maxExpansions: 600,
+    });
     expect(res.status).toBe('noPath');
   });
 
@@ -489,9 +488,7 @@ describe('Moderation disconnect detection & force pre-disconnect /tick unfreeze'
       logger,
     );
     tc.setIgnoredUsernames(['EveSpectator', 'NatashaSpectator']);
-    adapter.players = [
-      { username: 'EveSpectator', uuid: 'u1', position: null, distance: null, gamemode: 'spectator' },
-    ];
+    adapter.players = [{ username: 'EveSpectator', uuid: 'u1', position: null, distance: null, gamemode: 'spectator' }];
     expect(await tc.freezeNow()).toBe(true);
     tc.reset();
     expect(tc.isFrozen()).toBe(false);
@@ -871,7 +868,10 @@ describe('Intent-aware probabilistic chat, seeded topics & echo/cooldown anti-lo
       PLAYER_PHRASES.filter((p) => p.category === 'brb_leave').map((p) => p.text.toLowerCase()),
     );
     for (const s of sent) {
-      const normalized = s.msg.toLowerCase().replace(/[.!]+$/g, '').trim();
+      const normalized = s.msg
+        .toLowerCase()
+        .replace(/[.!]+$/g, '')
+        .trim();
       const matchesFarewell = [...farewellSet].some((f) => normalized.includes(f.replace(/[.!]+$/g, '')));
       expect(matchesFarewell, `unexpected non-farewell reply: "${s.msg}"`).toBe(true);
     }
@@ -979,7 +979,10 @@ integrations:
     });
     expect(loaded.bot.host).toBe('private.example.internal');
     expect(loaded.integrations.discord.statusWebhook).toBe('https://discord.com/api/webhooks/12345/secret');
-    const redacted = redactConfig(loaded) as { bot: { host: string }; integrations: { discord: { statusWebhook: string } } };
+    const redacted = redactConfig(loaded) as {
+      bot: { host: string };
+      integrations: { discord: { statusWebhook: string } };
+    };
     expect(redacted.bot.host).toBe('[REDACTED]');
     expect(redacted.integrations.discord.statusWebhook).toBe('[REDACTED]');
   });
@@ -1002,11 +1005,7 @@ integrations:
   it('loads .env without overriding already-set env vars and lists every ADA_* env var in .env.example', () => {
     const dir = makeTmpDir();
     const envPath = path.join(dir, '.env');
-    fs.writeFileSync(
-      envPath,
-      '# comment\nADA_TEST_ONLY_FOO="hello"\nADA_TEST_ONLY_BAR=world\n',
-      'utf8',
-    );
+    fs.writeFileSync(envPath, '# comment\nADA_TEST_ONLY_FOO="hello"\nADA_TEST_ONLY_BAR=world\n', 'utf8');
     const prevFoo = process.env.ADA_TEST_ONLY_FOO;
     const prevBar = process.env.ADA_TEST_ONLY_BAR;
     try {
@@ -1165,8 +1164,6 @@ sisters:
 `,
       'utf8',
     );
-    expect(() => loadConfig({ configPath: badCfgPath, resolveVaultSecrets: false })).toThrow(
-      /longSessionMinMinutes/,
-    );
+    expect(() => loadConfig({ configPath: badCfgPath, resolveVaultSecrets: false })).toThrow(/longSessionMinMinutes/);
   });
 });

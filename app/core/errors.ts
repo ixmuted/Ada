@@ -78,10 +78,5 @@ export function classifyDisconnectReason(reason: string): DisconnectCategory {
  * Sisters will NOT step in to replace Ada after a moderation disconnect.
  */
 export function isModerationDisconnect(category: DisconnectCategory): boolean {
-  return (
-    category === 'banned' ||
-    category === 'whitelist' ||
-    category === 'moderation' ||
-    category === 'auth_failed'
-  );
+  return category === 'banned' || category === 'whitelist' || category === 'moderation' || category === 'auth_failed';
 }

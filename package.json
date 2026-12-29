@@ -13,6 +13,9 @@
     "dev": "tsx app/cli.ts start",
     "start": "node --env-file-if-exists=.env dist/cli.js start",
     "cli": "tsx app/cli.ts",
+    "lint": "biome check app tests",
+    "lint:fix": "biome check --write app tests",
+    "format": "biome format --write app tests",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -42,8 +45,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^26.6.12",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },

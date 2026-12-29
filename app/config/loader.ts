@@ -115,9 +115,7 @@ function loadModularConfig(resolvedPath: string): Record<string, unknown> {
  */
 export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
   const env = options.env ?? process.env;
-  const resolvedPath = path.resolve(
-    options.configPath ?? env.ADA_CONFIG_PATH ?? './config/config.yaml',
-  );
+  const resolvedPath = path.resolve(options.configPath ?? env.ADA_CONFIG_PATH ?? './config/config.yaml');
 
   let fileData: Record<string, unknown> = {};
   if (fs.existsSync(resolvedPath)) {
@@ -226,9 +224,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
     if (refs.some((v) => v.startsWith('enc:'))) {
       const vaultKey = env.ADA_VAULT_KEY;
       if (!vaultKey) {
-        throw new Error(
-          'config references encrypted vault secret(s) (enc:...), but ADA_VAULT_KEY is not set',
-        );
+        throw new Error('config references encrypted vault secret(s) (enc:...), but ADA_VAULT_KEY is not set');
       }
       const vault = new SecretVault(parsedConfig.security.vaultPath, vaultKey);
       if (hostRef.startsWith('enc:')) {
@@ -238,9 +234,7 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
       parsedConfig.integrations.discord.statusWebhook = vault.resolveRef(
         parsedConfig.integrations.discord.statusWebhook,
       );
-      parsedConfig.integrations.discord.hmacSecret = vault.resolveRef(
-        parsedConfig.integrations.discord.hmacSecret,
-      );
+      parsedConfig.integrations.discord.hmacSecret = vault.resolveRef(parsedConfig.integrations.discord.hmacSecret);
     }
   }
 

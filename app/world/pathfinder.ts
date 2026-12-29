@@ -104,12 +104,7 @@ function toVoxelCenter(x: number, y: number, z: number): Vec3Like {
  * Sample along the 3D line segment between two points to verify open-air visibility.
  * Used for string-pulling smoothing so flight paths look fluid instead of grid-stepped.
  */
-export function hasClearLineOfSight3D(
-  a: Vec3Like,
-  b: Vec3Like,
-  isSolid: SolidBlockCheck,
-  stepSize = 0.5,
-): boolean {
+export function hasClearLineOfSight3D(a: Vec3Like, b: Vec3Like, isSolid: SolidBlockCheck, stepSize = 0.5): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dz = b.z - a.z;
@@ -242,9 +237,12 @@ export function findSpectatorPath3D(
 
       // Guard against tight diagonal corner clipping through solid walls (all 3 axis pairs)
       if (preferOpenAir && !solid && Math.abs(step.dx) + Math.abs(step.dy) + Math.abs(step.dz) > 1) {
-        const solidX = step.dx !== 0 && isSolid({ x: current.x + step.dx + 0.5, y: current.y + 0.5, z: current.z + 0.5 });
-        const solidY = step.dy !== 0 && isSolid({ x: current.x + 0.5, y: current.y + step.dy + 0.5, z: current.z + 0.5 });
-        const solidZ = step.dz !== 0 && isSolid({ x: current.x + 0.5, y: current.y + 0.5, z: current.z + step.dz + 0.5 });
+        const solidX =
+          step.dx !== 0 && isSolid({ x: current.x + step.dx + 0.5, y: current.y + 0.5, z: current.z + 0.5 });
+        const solidY =
+          step.dy !== 0 && isSolid({ x: current.x + 0.5, y: current.y + step.dy + 0.5, z: current.z + 0.5 });
+        const solidZ =
+          step.dz !== 0 && isSolid({ x: current.x + 0.5, y: current.y + 0.5, z: current.z + step.dz + 0.5 });
         if (!allowPhaseFallback && ((solidX && solidZ) || (solidX && solidY) || (solidY && solidZ))) {
           continue;
         }
@@ -300,8 +298,7 @@ export function findSpectatorPath3D(
 
   const smoothed = usedPhaseThrough ? rawWithEndpoints.slice(1) : smoothPath3D(rawWithEndpoints, isSolid).slice(1);
   // Ensure waypoints never exceed a reasonable count
-  const finalWaypoints =
-    smoothed.length > 0 ? smoothed : [{ x: goal.x, y: goal.y, z: goal.z }];
+  const finalWaypoints = smoothed.length > 0 ? smoothed : [{ x: goal.x, y: goal.y, z: goal.z }];
 
   return {
     waypoints: finalWaypoints,

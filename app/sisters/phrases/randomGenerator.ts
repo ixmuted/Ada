@@ -1,19 +1,6 @@
 import { generate } from 'random-words';
 
-const SHORT_FILLERS = [
-  'uh',
-  'wait',
-  'idk',
-  'just',
-  'kinda',
-  'lowkey',
-  'random',
-  'like',
-  'ngl',
-  'tbh',
-  'oh',
-  'hm',
-];
+const SHORT_FILLERS = ['uh', 'wait', 'idk', 'just', 'kinda', 'lowkey', 'random', 'like', 'ngl', 'tbh', 'oh', 'hm'];
 
 const SUFFIX_BITS = ['rn', 'lol', 'ig', '?', '...', 'vibes', 'tho', 'moment'];
 

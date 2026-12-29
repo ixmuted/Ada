@@ -9,7 +9,15 @@ import { generateRandomWordPhrase } from './randomGenerator.js';
 import type { BotPhraseOwner, PlayerPhrase } from './types.js';
 
 export type { BotPhraseOwner, PlayerPhrase } from './types.js';
-export { ADA_PHRASES, ALGA_PHRASES, CLARA_PHRASES, COMMON_PHRASES, EVE_PHRASES, NATASHA_PHRASES, generateRandomWordPhrase };
+export {
+  ADA_PHRASES,
+  ALGA_PHRASES,
+  CLARA_PHRASES,
+  COMMON_PHRASES,
+  EVE_PHRASES,
+  NATASHA_PHRASES,
+  generateRandomWordPhrase,
+};
 
 export const PERSONAL_PHRASES: Record<BotPhraseOwner, readonly PlayerPhrase[]> = {
   ada: ADA_PHRASES,

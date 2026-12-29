@@ -48,10 +48,30 @@ export interface ChoreographyEngineConfig {
 }
 
 const DEFAULT_PHASE_TRANSITIONS: Record<EnergyPhase, Array<[EnergyPhase, number]>> = {
-  active: [['active', 0.45], ['cruise', 0.35], ['observe', 0.15], ['rest', 0.05]],
-  cruise: [['active', 0.2], ['cruise', 0.45], ['observe', 0.25], ['rest', 0.1]],
-  observe: [['active', 0.1], ['cruise', 0.3], ['observe', 0.4], ['rest', 0.2]],
-  rest: [['active', 0.2], ['cruise', 0.25], ['observe', 0.3], ['rest', 0.25]],
+  active: [
+    ['active', 0.45],
+    ['cruise', 0.35],
+    ['observe', 0.15],
+    ['rest', 0.05],
+  ],
+  cruise: [
+    ['active', 0.2],
+    ['cruise', 0.45],
+    ['observe', 0.25],
+    ['rest', 0.1],
+  ],
+  observe: [
+    ['active', 0.1],
+    ['cruise', 0.3],
+    ['observe', 0.4],
+    ['rest', 0.2],
+  ],
+  rest: [
+    ['active', 0.2],
+    ['cruise', 0.25],
+    ['observe', 0.3],
+    ['rest', 0.25],
+  ],
 };
 
 /**
@@ -184,10 +204,7 @@ export class ChoreographyEngine {
       return true;
     });
 
-    const pool =
-      candidates.length > 0
-        ? candidates
-        : [ACTION_BY_ID.get('calm_brief_pause') ?? CHOREOGRAPHY_CATALOG[0]];
+    const pool = candidates.length > 0 ? candidates : [ACTION_BY_ID.get('calm_brief_pause') ?? CHOREOGRAPHY_CATALOG[0]];
 
     // Filter out recently used IDs unless doing so empties the pool
     const nonRecent = pool.filter((a) => !this.recentActionIds.includes(a.id));
@@ -201,7 +218,8 @@ export class ChoreographyEngine {
       if (hasNearbyPlayers && action.category === 'social') w *= 2.5;
       switch (this.energyPhase) {
         case 'active':
-          if (action.category === 'aerial' || action.category === 'orbital' || action.category === 'cinematic') w *= 1.6;
+          if (action.category === 'aerial' || action.category === 'orbital' || action.category === 'cinematic')
+            w *= 1.6;
           if (action.category === 'calm') w *= 0.4;
           break;
         case 'observe':
@@ -227,9 +245,7 @@ export class ChoreographyEngine {
   }
 
   private getNearbyPlayers() {
-    return this.adapter
-      .getPlayers()
-      .filter((p) => p.distance !== null && p.distance <= this.config.playerScanRadius);
+    return this.adapter.getPlayers().filter((p) => p.distance !== null && p.distance <= this.config.playerScanRadius);
   }
 
   private buildContext(capturedEpoch: number): ExecutionContext {
@@ -355,11 +371,7 @@ export class ChoreographyEngine {
       // When a sister formation directive is active and bot is still far from its assigned spot,
       // navigate there using real 3D A* / ground pathfinding (never teleporting).
       if (directive && pos) {
-        const dist = Math.hypot(
-          directive.target.x - pos.x,
-          directive.target.y - pos.y,
-          directive.target.z - pos.z,
-        );
+        const dist = Math.hypot(directive.target.x - pos.x, directive.target.y - pos.y, directive.target.z - pos.z);
         if (dist > directive.stopRadius) {
           this.lastActionId = `formation_${directive.mode}`;
           this.applyPhaseSpeed(directive.mode === 'rendezvous' ? 1.35 : 1.05);

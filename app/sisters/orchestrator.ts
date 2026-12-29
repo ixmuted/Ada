@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type { Logger } from 'winston';
 import type { PlatformAdapter } from '../adapters/types.js';
 import { createSeededRng } from '../choreography/math.js';
@@ -122,11 +123,8 @@ export class SistersOrchestrator {
       },
     );
 
-    this.privateChat = new PrivateChatCoordinator(
-      sCfg.privateChat,
-      this.rng,
-      this.logger,
-      (event, actor, details) => this.recordAudit(event, actor, details),
+    this.privateChat = new PrivateChatCoordinator(sCfg.privateChat, this.rng, this.logger, (event, actor, details) =>
+      this.recordAudit(event, actor, details),
     );
 
     const createBot = (profile: SisterProfile, idx: number): BotInstance => {
@@ -144,12 +142,7 @@ export class SistersOrchestrator {
             name: b.getName(),
             position: b.adapter.getPosition(),
           }));
-          return this.formation.getDirective(
-            profile.name,
-            profile.altitudeBias,
-            active,
-            this.getSharedAnchor(),
-          );
+          return this.formation.getDirective(profile.name, profile.altitudeBias, active, this.getSharedAnchor());
         },
       });
       this.bindBotEvents(instance);
@@ -257,13 +250,9 @@ export class SistersOrchestrator {
   private computeRetryDelayMs(attempt: number, category: string): number {
     const lc = this.options.config.lifecycle;
     const exponent = Math.min(Math.max(1, attempt), 6);
-    const exp = lc.reconnectBaseMs * Math.pow(2, exponent - 1);
+    const exp = lc.reconnectBaseMs * 2 ** (exponent - 1);
     const categoryFloor =
-      category === 'duplicate_login'
-        ? 60_000
-        : category === 'idle_timeout'
-          ? 90_000
-          : lc.reconnectMinMs;
+      category === 'duplicate_login' ? 60_000 : category === 'idle_timeout' ? 90_000 : lc.reconnectMinMs;
     const bounded = Math.max(categoryFloor, Math.min(exp, lc.reconnectMaxMs));
     const jitterFactor = 1 + (this.rng() * 2 - 1) * lc.reconnectJitterRatio;
     return Math.max(lc.reconnectMinMs, Math.round(bounded * jitterFactor));
@@ -359,11 +348,7 @@ export class SistersOrchestrator {
         // Non-moderation unexpected Ada disconnect -> let a sister join as replacement!
         this.scheduleAdaReplacement(category);
         // Also autorejoin Ada with exponential backoff + jitter since Ada is intended to be 24/7
-        if (
-          this.options.config.sisters.keepAda24x7 &&
-          lc.autoReconnect &&
-          !this.ada.isBlockedByModeration()
-        ) {
+        if (this.options.config.sisters.keepAda24x7 && lc.autoReconnect && !this.ada.isBlockedByModeration()) {
           this.adaRetryAttempts += 1;
           if (lc.maxConsecutiveFailures > 0 && this.adaRetryAttempts > lc.maxConsecutiveFailures) {
             this.logger.warn(
@@ -412,8 +397,7 @@ export class SistersOrchestrator {
 
     const lc = this.options.config.lifecycle;
     const canRetrySame =
-      !dropped.isBlockedByModeration() &&
-      (lc.maxConsecutiveFailures === 0 || attempts <= lc.maxConsecutiveFailures);
+      !dropped.isBlockedByModeration() && (lc.maxConsecutiveFailures === 0 || attempts <= lc.maxConsecutiveFailures);
     const delay = this.computeRetryDelayMs(attempts, category);
 
     this.logger.info(
@@ -510,10 +494,7 @@ export class SistersOrchestrator {
     // Gentle human momentum: avoid repeating the exact same scene back-to-back too often
     const adjusted =
       weighted.length > 1
-        ? weighted.map<[PresenceScene, number]>(([scene, w]) => [
-            scene,
-            scene === this.currentScene ? w * 0.65 : w,
-          ])
+        ? weighted.map<[PresenceScene, number]>(([scene, w]) => [scene, scene === this.currentScene ? w * 0.65 : w])
         : weighted;
     const total = adjusted.reduce((acc, [, w]) => acc + w, 0);
     let roll = this.rng() * total;
@@ -617,13 +598,16 @@ export class SistersOrchestrator {
         void this.privateChat.triggerFarewellFromLeavingBot(bot.getName());
       }
       await bot.leaveVoluntarily(`scene_${scene}`, {
-        forceUnfreeze:
-          remainingOnline === 0 || this.options.config.world.tickFreeze.forceUnfreezeBeforeDisconnect,
+        forceUnfreeze: remainingOnline === 0 || this.options.config.world.tickFreeze.forceUnfreezeBeforeDisconnect,
       });
     }
 
     this.logger.info(
-      `[Sisters] Scene -> ${scene} (active=${this.getActiveBots().map((b) => b.getName()).join(', ') || 'none'})`,
+      `[Sisters] Scene -> ${scene} (active=${
+        this.getActiveBots()
+          .map((b) => b.getName())
+          .join(', ') || 'none'
+      })`,
     );
     this.recordAudit('scene_change', 'SistersOrchestrator', {
       scene,
@@ -647,7 +631,9 @@ export class SistersOrchestrator {
       this.sceneTimer = null;
     }
 
-    this.logger.info(`[Sisters] Entering brief all-bots-leave gap (${(gapMs / 1000).toFixed(1)}s); unfreezing before exit.`);
+    this.logger.info(
+      `[Sisters] Entering brief all-bots-leave gap (${(gapMs / 1000).toFixed(1)}s); unfreezing before exit.`,
+    );
     this.recordAudit('empty_gap_start', 'SistersOrchestrator', { gapMs });
 
     await this.unfreezeAndDisconnectAll('empty_gap');
@@ -803,6 +789,12 @@ export class SistersOrchestrator {
     this.privateChat.stop();
     await this.unfreezeAndDisconnectAll(reason);
     this.recordAudit('sisters_stop', 'SistersOrchestrator', { reason });
+    if (this.audit && this.options.config.security.auditAnchorToWebhook) {
+      const sec = this.options.config.security;
+      const priv = fs.existsSync(sec.rsaPrivateKeyPath) ? fs.readFileSync(sec.rsaPrivateKeyPath, 'utf8') : undefined;
+      const pub = fs.existsSync(sec.rsaPublicKeyPath) ? fs.readFileSync(sec.rsaPublicKeyPath, 'utf8') : undefined;
+      await this.discord.sendAuditAnchor(this.audit.createSignedCheckpoint(priv, pub));
+    }
     await this.discord.send({
       title: 'Ada & Sisters Stopped',
       description: `Unfroze ticks & shut down cleanly (${reason})`,
@@ -825,8 +817,7 @@ export class SistersOrchestrator {
       overallHealth = 'degraded';
     }
 
-    const allActiveBotsHealthy =
-      activeBots.length > 0 && activeBots.every((b) => b.health.isActuallyWorking);
+    const allActiveBotsHealthy = activeBots.length > 0 && activeBots.every((b) => b.health.isActuallyWorking);
 
     return {
       enabled: true,

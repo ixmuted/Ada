@@ -118,7 +118,7 @@ export function easeProgress(t: number, mode: EasingName = 'quintic'): number {
     case 'sine':
       return 0.5 - 0.5 * Math.cos(Math.PI * x);
     case 'cubic':
-      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
     case 'quintic':
       // Flash & Hogan (1985) minimum-jerk trajectory: 10t³ - 15t⁴ + 6t⁵
       return x * x * x * (10 + x * (-15 + 6 * x));
@@ -126,7 +126,7 @@ export function easeProgress(t: number, mode: EasingName = 'quintic'): number {
       // Gentle easeOutBack settle (~4% overshoot)
       const c1 = 1.1;
       const c3 = c1 + 1;
-      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2;
     }
   }
 }

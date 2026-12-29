@@ -47,12 +47,7 @@ export function verifyHmacSha256(secret: string | Buffer, payload: string | Buff
 /**
  * Derive a fixed-length key using PBKDF2-HMAC-SHA512.
  */
-export function deriveKeyPbkdf2(
-  passphrase: string,
-  salt: Buffer,
-  keyLength = 32,
-  iterations = 120_000,
-): Buffer {
+export function deriveKeyPbkdf2(passphrase: string, salt: Buffer, keyLength = 32, iterations = 120_000): Buffer {
   return crypto.pbkdf2Sync(passphrase, salt, iterations, keyLength, 'sha512');
 }
 

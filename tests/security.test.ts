@@ -130,14 +130,14 @@ describe('Security: SecretVault & AuditChain', () => {
     expect(vault.listKeys()).toEqual([]);
   });
 
-  it('chains audit entries with SHA-256 and detects tampering', () => {
+  it('chains audit entries with SHA-512 and detects tampering', () => {
     const dir = makeTmpDir();
     const auditPath = path.join(dir, 'audit.jsonl');
     const chain = new AuditChain(auditPath);
     chain.append('app_start', 'Ada', { edition: 'java' });
     chain.append('spawn', 'Ada', { mode: 'spectator' });
     chain.append('tick_freeze', 'Ada', { reason: 'empty_server' });
-    expect(chain.verify()).toEqual({ valid: true, totalEntries: 3 });
+    expect(chain.verify()).toEqual({ valid: true, totalEntries: 3, algo: 'sha512' });
 
     const lines = fs.readFileSync(auditPath, 'utf8').trim().split('\n');
     const parsed = JSON.parse(lines[1]) as Record<string, unknown>;

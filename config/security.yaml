@@ -1,8 +1,18 @@
-# Cryptographic Security Settings (AES-256-GCM vault, RSA-OAEP/PSS, SHA-256 audit chain)
+# Cryptographic Security Settings (AES-256-GCM vault, RSA-OAEP/PSS, SHA-512 audit chain)
 security:
   vaultPath: "./data/vault.enc"
   rsaPrivateKeyPath: "./keys/ada_rsa_private.pem"
   rsaPublicKeyPath: "./keys/ada_rsa_public.pem"
   rsaKeyBits: 2048
+  # Seal Microsoft/Xbox OAuth token caches at rest using hybrid RSA-OAEP + AES-256-GCM + SHA-512 + RSA-PSS
+  encryptAuthCache: true
+  # Decrypt OAuth tokens into RAM-backed /dev/shm tmpfs on Linux (wiped with zeros on disconnect)
+  preferTmpfsAuthCache: true
+  # RSA-PSS + SHA-512 manifest generated via `ada sign-config`
+  configManifestPath: "./config/.integrity.json"
+  requireSignedConfig: false
+  # SHA-512 hash-chained audit ledger (`version: 2`, backwards-compatible with legacy SHA-256 v1)
   auditLogPath: "./logs/audit.jsonl"
   auditEnabled: true
+  # Optionally push RSA-PSS signed audit checkpoints off-box via integrations.discord webhook
+  auditAnchorToWebhook: false

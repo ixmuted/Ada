@@ -13,7 +13,8 @@ export interface TickFreezeConfig {
   queryIntervalMs: number;
 }
 
-const PERMISSION_ERROR_RE = /unknown or incomplete command|do not have permission|permission level|cannot execute|not allowed/i;
+const PERMISSION_ERROR_RE =
+  /unknown or incomplete command|do not have permission|permission level|cannot execute|not allowed/i;
 
 /**
  * Manages Java 1.20.3+ `/tick freeze`, `/tick unfreeze`, and `/tick query` automation.
@@ -46,9 +47,7 @@ export class TickController {
   }
 
   private getExternalPlayerCount(): number {
-    return this.adapter
-      .getPlayers()
-      .filter((p) => !this.ignoreUsernames.has(p.username.toLowerCase())).length;
+    return this.adapter.getPlayers().filter((p) => !this.ignoreUsernames.has(p.username.toLowerCase())).length;
   }
 
   isFrozen(): boolean {
@@ -113,11 +112,17 @@ export class TickController {
       this.permissionDenied = true;
       this.frozen = false;
       this.stopTimers();
-      this.logger.warn('[TickController] Server denied /tick command (requires OP level 3); disabling automation for this session.');
+      this.logger.warn(
+        '[TickController] Server denied /tick command (requires OP level 3); disabling automation for this session.',
+      );
       this.onAudit?.('tick_permission_denied', { message });
       return;
     }
-    if (lower.includes('target tick rate') || lower.includes('game is frozen') || lower.includes('game is running normally')) {
+    if (
+      lower.includes('target tick rate') ||
+      lower.includes('game is frozen') ||
+      lower.includes('game is running normally')
+    ) {
       this.lastTpsSummary = message.trim();
       if (lower.includes('game is frozen')) this.frozen = true;
       if (lower.includes('game is running normally')) this.frozen = false;

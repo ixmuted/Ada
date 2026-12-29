@@ -86,11 +86,7 @@ export function decryptRsaOaep(ciphertextBase64: string, privateKeyPem: string):
 /**
  * Hybrid RSA-OAEP + AES-256-GCM envelope encryption for arbitrary-length payloads.
  */
-export function encryptHybridEnvelope(
-  plaintext: string,
-  publicKeyPem: string,
-  aad?: string,
-): HybridEnvelope {
+export function encryptHybridEnvelope(plaintext: string, publicKeyPem: string, aad?: string): HybridEnvelope {
   const dek = crypto.randomBytes(32);
   try {
     const encryptedKey = encryptRsaOaep(dek, publicKeyPem);
@@ -134,11 +130,7 @@ export function signRsaPss(data: string | Buffer, privateKeyPem: string): string
 /**
  * Verify an RSA-PSS SHA-256 signature against the provided public key.
  */
-export function verifyRsaPss(
-  data: string | Buffer,
-  signatureBase64: string,
-  publicKeyPem: string,
-): boolean {
+export function verifyRsaPss(data: string | Buffer, signatureBase64: string, publicKeyPem: string): boolean {
   try {
     const buf = Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8');
     const sig = Buffer.from(signatureBase64, 'base64');

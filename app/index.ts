@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { Logger } from 'winston';
 import { BedrockAdapter } from './adapters/bedrockAdapter.js';
 import { JavaAdapter } from './adapters/javaAdapter.js';
@@ -48,9 +49,7 @@ export class AdaApplication {
     this.logger = options.logger ?? createLogger(cfg.logging);
     this.adapter =
       options.adapter ??
-      (cfg.bot.edition === 'bedrock'
-        ? new BedrockAdapter(cfg, this.logger)
-        : new JavaAdapter(cfg, this.logger));
+      (cfg.bot.edition === 'bedrock' ? new BedrockAdapter(cfg, this.logger) : new JavaAdapter(cfg, this.logger));
 
     this.audit = cfg.security.auditEnabled ? new AuditChain(cfg.security.auditLogPath) : null;
     this.discord = new DiscordNotifier(cfg.integrations.discord, this.logger);
@@ -68,11 +67,8 @@ export class AdaApplication {
     this.scheduler = new SessionScheduler(cfg.lifecycle.schedule);
     this.geofence = new GeofenceManager(cfg.world.geofence, cfg.world.waypoints);
 
-    this.tickController = new TickController(
-      this.adapter,
-      cfg.world.tickFreeze,
-      this.logger,
-      (event, details) => this.recordAudit(event, details),
+    this.tickController = new TickController(this.adapter, cfg.world.tickFreeze, this.logger, (event, details) =>
+      this.recordAudit(event, details),
     );
 
     this.choreography = new ChoreographyEngine(
@@ -372,6 +368,12 @@ export class AdaApplication {
     await this.adapter.disconnect(reason);
     this.lifecycle.markStopped();
     this.recordAudit('app_stop', { reason });
+    if (this.audit && this.options.config.security.auditAnchorToWebhook) {
+      const sec = this.options.config.security;
+      const priv = fs.existsSync(sec.rsaPrivateKeyPath) ? fs.readFileSync(sec.rsaPrivateKeyPath, 'utf8') : undefined;
+      const pub = fs.existsSync(sec.rsaPublicKeyPath) ? fs.readFileSync(sec.rsaPublicKeyPath, 'utf8') : undefined;
+      await this.discord.sendAuditAnchor(this.audit.createSignedCheckpoint(priv, pub));
+    }
     await this.discord.send({
       title: `${this.options.config.bot.name} Stopped`,
       description: `Graceful shutdown (${reason})`,
@@ -412,6 +414,8 @@ export * from './security/rsa.js';
 export * from './security/hash.js';
 export * from './security/vault.js';
 export * from './security/audit.js';
+export * from './security/authCacheVault.js';
+export * from './security/configIntegrity.js';
 export * from './choreography/catalog.js';
 export * from './choreography/engine.js';
 export * from './choreography/math.js';

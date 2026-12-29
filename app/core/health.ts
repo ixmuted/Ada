@@ -25,13 +25,7 @@ export interface StructuredErrorRecord {
   count: number;
 }
 
-export type HealthStatus =
-  | 'healthy'
-  | 'degraded'
-  | 'unhealthy'
-  | 'offline'
-  | 'connecting'
-  | 'blocked_by_moderation';
+export type HealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'offline' | 'connecting' | 'blocked_by_moderation';
 
 export interface HealthIssue {
   code: string;
@@ -303,17 +297,14 @@ export class BotHealthMonitor {
       }
     }
 
-    const recentErrors = this.errors.filter(
-      (e) => now - Date.parse(e.timestamp) <= this.errorWindowMs,
-    );
+    const recentErrors = this.errors.filter((e) => now - Date.parse(e.timestamp) <= this.errorWindowMs);
     const recentErrorCount = recentErrors.reduce((sum, e) => sum + e.count, 0);
 
     const uptimeMs = this.onlineSinceMs !== null ? Math.max(0, now - this.onlineSinceMs) : 0;
     const physicsTickAgeMs = this.lastPhysicsTickMs !== null ? Math.max(0, now - this.lastPhysicsTickMs) : null;
     const serverActivityAgeMs =
       this.lastServerActivityMs !== null ? Math.max(0, now - this.lastServerActivityMs) : null;
-    const positionAgeMs =
-      this.lastPositionChangeMs !== null ? Math.max(0, now - this.lastPositionChangeMs) : null;
+    const positionAgeMs = this.lastPositionChangeMs !== null ? Math.max(0, now - this.lastPositionChangeMs) : null;
 
     const baseMetrics = {
       uptimeMs,

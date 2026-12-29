@@ -3,11 +3,8 @@ import type { Bot } from 'mineflayer';
 import type { Logger } from 'winston';
 import type { AdaConfig } from '../config/schema.js';
 import { TypedEventEmitter } from '../core/eventBus.js';
-import {
-  clampSpectatorSpeedMultiplier,
-  emptyControlState,
-  stepSpectatorFlight,
-} from '../world/spectatorPhysics.js';
+import { EncryptedAuthCache } from '../security/authCacheVault.js';
+import { clampSpectatorSpeedMultiplier, emptyControlState, stepSpectatorFlight } from '../world/spectatorPhysics.js';
 import type {
   AdapterEvents,
   BotIdentityOverride,
@@ -57,6 +54,7 @@ function sanitizeChatMessage(message: string): string {
  * - Runs a real 20 Hz spectator flight integrator when in Spectator mode (disabling survival gravity
  *   in `prismarine-physics` while preserving Mineflayer's `position`/`look`/`tick_end` packet loop).
  * - Uses real `mineflayer-pathfinder` (no digging, no towering) in non-spectator modes.
+ * - Seals Microsoft OAuth tokens at rest via `EncryptedAuthCache` (hybrid RSA-OAEP + AES-256-GCM + SHA-512).
  * - Exposes loaded-world `isBlockSolid()` checks for 3D A* open-air spectator pathfinding.
  * - Sends private messages exclusively via `/msg`, `/tell`, or `/w` (never public chat).
  */
@@ -67,6 +65,7 @@ export class JavaAdapter implements PlatformAdapter {
 
   private bot: Bot | null = null;
   private pathfinderMod: typeof import('mineflayer-pathfinder') | null = null;
+  private authCache: EncryptedAuthCache | null = null;
   private connected = false;
   private controls: Record<ControlKey, boolean> = emptyControlState();
   private spectatorTimer: NodeJS.Timeout | null = null;
@@ -105,14 +104,33 @@ export class JavaAdapter implements PlatformAdapter {
 
   async connect(): Promise<void> {
     await this.cleanup();
-    const { bot: botCfg } = this.config;
+    const { bot: botCfg, security: secCfg } = this.config;
 
+    let profilesFolder: string | undefined;
     if (this.authMode === 'microsoft') {
-      fs.mkdirSync(this.authCacheDir, { recursive: true, mode: 0o700 });
-      try {
-        fs.chmodSync(this.authCacheDir, 0o700);
-      } catch {
-        // Ignore on filesystems that do not support POSIX mode bits
+      if (secCfg.encryptAuthCache) {
+        this.authCache = new EncryptedAuthCache({
+          baseDir: this.authCacheDir,
+          botLabel: this.label,
+          edition: 'java',
+          vaultPassphrase: process.env.ADA_VAULT_KEY,
+          rsaPublicKeyPath: secCfg.rsaPublicKeyPath,
+          rsaPrivateKeyPath: secCfg.rsaPrivateKeyPath,
+          preferTmpfs: secCfg.preferTmpfsAuthCache,
+          onWarn: (msg) => this.logger.warn(msg),
+        });
+        profilesFolder = this.authCache.open();
+        this.logger.info(
+          `[JavaAdapter:${this.label}] Auth cache mode=${this.authCache.getMode()} (sealed=${this.authCache.isEncrypted()})`,
+        );
+      } else {
+        fs.mkdirSync(this.authCacheDir, { recursive: true, mode: 0o700 });
+        try {
+          fs.chmodSync(this.authCacheDir, 0o700);
+        } catch {
+          // Ignore on filesystems that do not support POSIX mode bits
+        }
+        profilesFolder = this.authCacheDir;
       }
     }
 
@@ -130,7 +148,7 @@ export class JavaAdapter implements PlatformAdapter {
       username: this.username,
       version,
       auth: this.authMode,
-      profilesFolder: this.authMode === 'microsoft' ? this.authCacheDir : undefined,
+      profilesFolder,
       viewDistance: botCfg.viewDistance,
       hideErrors: false,
       onMsaCode: (data) => {
@@ -143,7 +161,8 @@ export class JavaAdapter implements PlatformAdapter {
     // Load mineflayer-pathfinder for real ground navigation in non-spectator game modes
     try {
       const rawPf = await import('mineflayer-pathfinder');
-      const pf = ((rawPf as unknown as { default?: typeof import('mineflayer-pathfinder') }).default ?? rawPf) as typeof import('mineflayer-pathfinder');
+      const pf = ((rawPf as unknown as { default?: typeof import('mineflayer-pathfinder') }).default ??
+        rawPf) as typeof import('mineflayer-pathfinder');
       if (typeof pf.pathfinder === 'function') {
         bot.loadPlugin(pf.pathfinder);
         this.pathfinderMod = pf;
@@ -191,6 +210,11 @@ export class JavaAdapter implements PlatformAdapter {
 
     bot.once('spawn', () => {
       this.connected = true;
+      try {
+        this.authCache?.seal();
+      } catch (err) {
+        this.logger.warn(`[JavaAdapter:${this.label}] Failed to seal auth cache on spawn: ${(err as Error).message}`);
+      }
       if (bot._client?.socket) {
         bot._client.socket.setKeepAlive(true, 30_000);
       }
@@ -406,8 +430,8 @@ export class JavaAdapter implements PlatformAdapter {
       const timer = setTimeout(() => done(false), timeoutMs);
       timer.unref?.();
 
-      bot.pathfinder!
-        .goto(goal)
+      bot
+        .pathfinder!.goto(goal)
         .then(() => done(true))
         .catch(() => done(false));
     });
@@ -435,15 +459,25 @@ export class JavaAdapter implements PlatformAdapter {
     const bot = this.bot;
     this.bot = null;
     this.lastGameMode = 'unknown';
-    if (!bot) return;
-    try {
-      bot.removeAllListeners();
-      bot.quit(reason);
-    } catch {
+    if (bot) {
       try {
-        bot._client?.end(reason ?? 'cleanup');
+        bot.removeAllListeners();
+        bot.quit(reason);
       } catch {
-        // Socket may already be closed
+        try {
+          bot._client?.end(reason ?? 'cleanup');
+        } catch {
+          // Socket may already be closed
+        }
+      }
+    }
+    const cache = this.authCache;
+    this.authCache = null;
+    if (cache) {
+      try {
+        cache.close();
+      } catch (err) {
+        this.logger.warn(`[JavaAdapter:${this.label}] Failed to seal/wipe auth cache: ${(err as Error).message}`);
       }
     }
   }
@@ -501,9 +535,7 @@ export class JavaAdapter implements PlatformAdapter {
 
   getFlyingSpeed(): number {
     const abilities = (this.bot as unknown as { abilities?: { flyingSpeed?: number } } | null)?.abilities;
-    return typeof abilities?.flyingSpeed === 'number' && abilities.flyingSpeed > 0
-      ? abilities.flyingSpeed
-      : 0.05;
+    return typeof abilities?.flyingSpeed === 'number' && abilities.flyingSpeed > 0 ? abilities.flyingSpeed : 0.05;
   }
 
   getPlayers(): PlayerSnapshot[] {
@@ -517,10 +549,7 @@ export class JavaAdapter implements PlatformAdapter {
       const pPos = player.entity?.position
         ? { x: player.entity.position.x, y: player.entity.position.y, z: player.entity.position.z }
         : null;
-      const distance =
-        pPos && selfPos
-          ? Math.hypot(pPos.x - selfPos.x, pPos.y - selfPos.y, pPos.z - selfPos.z)
-          : null;
+      const distance = pPos && selfPos ? Math.hypot(pPos.x - selfPos.x, pPos.y - selfPos.y, pPos.z - selfPos.z) : null;
       out.push({
         username: player.username,
         uuid: player.uuid ?? null,

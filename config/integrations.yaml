@@ -1,8 +1,12 @@
-# Optional Stateless Discord Status Webhook (supports enc:<key> vault references)
+# Optional Stateless Status Webhook (supports enc:<key> vault references)
+# Note: Native discord.com/api/webhooks/* endpoints IGNORE custom HMAC headers.
+# Set webhookMode to "relay" (or use a custom URL with "auto") to attach X-Ada-Timestamp,
+# X-Ada-Body-SHA512, and X-Ada-Signature-256 verified by verifyWebhookSignature().
 integrations:
   discord:
     enabled: false
-    statusWebhook: "" # Example: enc:discord_status_webhook
-    hmacSecret: ""    # Optional X-Ada-Signature-256 secret (enc:discord_hmac_secret)
+    statusWebhook: ""   # Example: enc:discord_status_webhook
+    hmacSecret: ""      # Used ONLY for custom verifying relay endpoints (enc:discord_hmac_secret)
+    webhookMode: "auto" # "auto" | "discord" | "relay"
     minIntervalMs: 1500
     maxRetries: 2

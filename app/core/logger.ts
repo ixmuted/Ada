@@ -50,16 +50,17 @@ export function createLogger(options: LoggerOptions = {}): winston.Logger {
   const level = options.level ?? 'info';
   const transports: winston.transport[] = [
     new winston.transports.Console({
-      format: options.prettyConsole === false
-        ? winston.format.json()
-        : winston.format.combine(
-            winston.format.colorize(),
-            winston.format.timestamp({ format: 'HH:mm:ss' }),
-            winston.format.printf(({ timestamp, level: lvl, message, ...meta }) => {
-              const extra = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta)}` : '';
-              return `${String(timestamp)} [${lvl}] ${String(message)}${extra}`;
-            }),
-          ),
+      format:
+        options.prettyConsole === false
+          ? winston.format.json()
+          : winston.format.combine(
+              winston.format.colorize(),
+              winston.format.timestamp({ format: 'HH:mm:ss' }),
+              winston.format.printf(({ timestamp, level: lvl, message, ...meta }) => {
+                const extra = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta)}` : '';
+                return `${String(timestamp)} [${lvl}] ${String(message)}${extra}`;
+              }),
+            ),
     }),
   ];
 

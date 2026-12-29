@@ -1,13 +1,6 @@
 import { classifyDisconnectReason, type DisconnectCategory } from './errors.js';
 
-export type LifecycleState =
-  | 'idle'
-  | 'connecting'
-  | 'online'
-  | 'reconnecting'
-  | 'paused'
-  | 'stopping'
-  | 'stopped';
+export type LifecycleState = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'paused' | 'stopping' | 'stopped';
 
 export interface LifecyclePolicy {
   autoReconnect: boolean;
@@ -145,10 +138,7 @@ export class LifecycleStateMachine {
       return { shouldReconnect: false, delayMs: 0, category, reason: `terminal_${category}` };
     }
 
-    if (
-      this.policy.maxConsecutiveFailures > 0 &&
-      this.consecutiveFailures > this.policy.maxConsecutiveFailures
-    ) {
+    if (this.policy.maxConsecutiveFailures > 0 && this.consecutiveFailures > this.policy.maxConsecutiveFailures) {
       this.state = 'stopped';
       return { shouldReconnect: false, delayMs: 0, category, reason: 'max_failures_reached' };
     }
@@ -160,13 +150,9 @@ export class LifecycleStateMachine {
 
   computeBackoffDelay(category: DisconnectCategory, random = Math.random): number {
     const exponent = Math.min(this.consecutiveFailures, 6);
-    const exp = this.policy.reconnectBaseMs * Math.pow(2, exponent - 1);
+    const exp = this.policy.reconnectBaseMs * 2 ** (exponent - 1);
     const categoryFloor =
-      category === 'duplicate_login'
-        ? 60_000
-        : category === 'idle_timeout'
-          ? 90_000
-          : this.policy.reconnectMinMs;
+      category === 'duplicate_login' ? 60_000 : category === 'idle_timeout' ? 90_000 : this.policy.reconnectMinMs;
     const bounded = Math.max(categoryFloor, Math.min(exp, this.policy.reconnectMaxMs));
     const jitterFactor = 1 + (random() * 2 - 1) * this.policy.reconnectJitterRatio;
     return Math.max(this.policy.reconnectMinMs, Math.round(bounded * jitterFactor));

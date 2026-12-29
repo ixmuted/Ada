@@ -76,8 +76,14 @@ export const AdaConfigSchema = z.object({
     maxConsecutiveFailures: z.number().int().min(0).default(0),
     schedule: z.object({
       enabled: z.boolean().default(false),
-      activeStartUtc: z.string().regex(/^\d{2}:\d{2}$/, 'Expected HH:MM UTC format').default('08:00'),
-      activeEndUtc: z.string().regex(/^\d{2}:\d{2}$/, 'Expected HH:MM UTC format').default('23:00'),
+      activeStartUtc: z
+        .string()
+        .regex(/^\d{2}:\d{2}$/, 'Expected HH:MM UTC format')
+        .default('08:00'),
+      activeEndUtc: z
+        .string()
+        .regex(/^\d{2}:\d{2}$/, 'Expected HH:MM UTC format')
+        .default('23:00'),
       sessionMaxMinutes: z.number().int().min(0).default(0),
       restBreakMinutes: z.number().int().min(1).default(5),
     }),
@@ -268,14 +274,20 @@ export const AdaConfigSchema = z.object({
     rsaPrivateKeyPath: z.string().min(1).default('./keys/ada_rsa_private.pem'),
     rsaPublicKeyPath: z.string().min(1).default('./keys/ada_rsa_public.pem'),
     rsaKeyBits: z.union([z.literal(2048), z.literal(3072), z.literal(4096)]).default(2048),
+    encryptAuthCache: z.boolean().default(true),
+    preferTmpfsAuthCache: z.boolean().default(true),
+    configManifestPath: z.string().min(1).default('./config/.integrity.json'),
+    requireSignedConfig: z.boolean().default(false),
     auditLogPath: z.string().min(1).default('./logs/audit.jsonl'),
     auditEnabled: z.boolean().default(true),
+    auditAnchorToWebhook: z.boolean().default(false),
   }),
   integrations: z.object({
     discord: z.object({
       enabled: z.boolean().default(false),
       statusWebhook: z.string().default(''),
       hmacSecret: z.string().default(''),
+      webhookMode: z.enum(['auto', 'discord', 'relay']).default('auto'),
       minIntervalMs: z.number().int().min(250).default(1500),
       maxRetries: z.number().int().min(0).max(5).default(2),
     }),

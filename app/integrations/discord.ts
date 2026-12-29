@@ -1,11 +1,15 @@
 import type { Logger } from 'winston';
 import { redactSecrets } from '../core/logger.js';
-import { hmacSha256 } from '../security/hash.js';
+import type { AuditCheckpoint } from '../security/audit.js';
+import { hmacSha256, sha512, timingSafeEqualStr } from '../security/hash.js';
+
+export type WebhookMode = 'auto' | 'discord' | 'relay';
 
 export interface DiscordWebhookConfig {
   enabled: boolean;
   statusWebhook: string;
   hmacSecret: string;
+  webhookMode?: WebhookMode;
   minIntervalMs: number;
   maxRetries: number;
 }
@@ -17,17 +21,87 @@ export interface StatusEmbed {
   fields?: Array<{ name: string; value: string; inline?: boolean }>;
 }
 
+const NATIVE_DISCORD_HOST_RE = /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\//i;
+
+export function isNativeDiscordWebhook(url: string): boolean {
+  return NATIVE_DISCORD_HOST_RE.test(url.trim());
+}
+
 /**
- * Stateless, rate-limited Discord status webhook dispatcher with optional HMAC-SHA256 signing.
- * No database, no chat history archival.
+ * Verify timestamp-bound HMAC-SHA256 + SHA-512 body integrity headers emitted by
+ * {@link DiscordNotifier} when targeting a custom verifying relay endpoint.
+ */
+export function verifyWebhookSignature(
+  rawBody: string,
+  timestampHeader: string | undefined,
+  signatureHeader: string | undefined,
+  bodySha512Header: string | undefined,
+  secret: string,
+  maxSkewMs = 300_000,
+  now = Date.now(),
+): { valid: boolean; reason?: string } {
+  if (!secret) return { valid: false, reason: 'Missing HMAC secret' };
+  if (!timestampHeader || !signatureHeader) {
+    return { valid: false, reason: 'Missing signature or timestamp header' };
+  }
+  const ts = Number.parseInt(timestampHeader, 10);
+  if (!Number.isFinite(ts) || Math.abs(now - ts) > maxSkewMs) {
+    return { valid: false, reason: 'Webhook timestamp outside allowed replay window' };
+  }
+  if (bodySha512Header && !timingSafeEqualStr(sha512(rawBody), bodySha512Header.toLowerCase())) {
+    return { valid: false, reason: 'SHA-512 body digest mismatch' };
+  }
+  const expected = `sha256=${hmacSha256(secret, `${timestampHeader}.${rawBody}`)}`;
+  if (!timingSafeEqualStr(expected, signatureHeader.toLowerCase())) {
+    return { valid: false, reason: 'HMAC-SHA256 signature mismatch' };
+  }
+  return { valid: true };
+}
+
+/**
+ * Stateless, rate-limited status webhook dispatcher + off-box audit checkpoint anchor.
+ *
+ * Honesty note: Standard `discord.com/api/webhooks/*` endpoints IGNORE custom HMAC headers.
+ * In `auto` mode, `X-Ada-Timestamp`, `X-Ada-Body-SHA512`, and `X-Ada-Signature-256` are
+ * attached ONLY when posting to a custom relay URL (or when `webhookMode: "relay"`).
  */
 export class DiscordNotifier {
   private lastSentAt = 0;
+  private warnedNativeHmac = false;
 
   constructor(
     private readonly config: DiscordWebhookConfig,
     private readonly logger: Logger,
   ) {}
+
+  usesRelaySigning(): boolean {
+    if (!this.config.hmacSecret || !this.config.statusWebhook) return false;
+    const mode = this.config.webhookMode ?? 'auto';
+    if (mode === 'relay') return true;
+    if (mode === 'discord') return false;
+    return !isNativeDiscordWebhook(this.config.statusWebhook);
+  }
+
+  /**
+   * Anchor a signed SHA-512 audit chain checkpoint off-box so local disk truncation/recomputation
+   * is detectable via {@link AuditChain.verifyAgainstCheckpoint}.
+   */
+  async sendAuditAnchor(checkpoint: AuditCheckpoint): Promise<boolean> {
+    return this.send({
+      title: 'Ada Audit Checkpoint Anchor',
+      description: `Off-box anchor for ${checkpoint.algo.toUpperCase()} ledger`,
+      color: 0x58a6ff,
+      fields: [
+        { name: 'Head Index', value: String(checkpoint.headIndex), inline: true },
+        { name: 'Entries', value: String(checkpoint.totalEntries), inline: true },
+        { name: 'Algorithm', value: checkpoint.algo, inline: true },
+        { name: 'Head Hash', value: checkpoint.headHash.slice(0, 32) + '...', inline: false },
+        ...(checkpoint.keyFingerprint
+          ? [{ name: 'RSA Key FP', value: checkpoint.keyFingerprint.slice(0, 16), inline: true }]
+          : []),
+      ],
+    });
+  }
 
   async send(embed: StatusEmbed): Promise<boolean> {
     if (!this.config.enabled || !this.config.statusWebhook) return false;
@@ -56,8 +130,16 @@ export class DiscordNotifier {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
-    if (this.config.hmacSecret) {
-      headers['X-Ada-Signature-256'] = `sha256=${hmacSha256(this.config.hmacSecret, body)}`;
+    if (this.usesRelaySigning()) {
+      const ts = String(Date.now());
+      headers['X-Ada-Timestamp'] = ts;
+      headers['X-Ada-Body-SHA512'] = sha512(body);
+      headers['X-Ada-Signature-256'] = `sha256=${hmacSha256(this.config.hmacSecret, `${ts}.${body}`)}`;
+    } else if (this.config.hmacSecret && !this.warnedNativeHmac && isNativeDiscordWebhook(this.config.statusWebhook)) {
+      this.warnedNativeHmac = true;
+      this.logger.info(
+        '[DiscordNotifier] hmacSecret is set on a native Discord webhook URL; Discord ignores custom HMAC headers, so X-Ada-Signature-256 is omitted. Point statusWebhook at a verifying relay (or set webhookMode: "relay") to enforce HMAC verification.',
+      );
     }
 
     for (let attempt = 0; attempt <= this.config.maxRetries; attempt++) {

@@ -3,11 +3,8 @@ import type { Client } from 'bedrock-protocol';
 import type { Logger } from 'winston';
 import type { AdaConfig, BedrockAuthPlatform } from '../config/schema.js';
 import { TypedEventEmitter } from '../core/eventBus.js';
-import {
-  clampSpectatorSpeedMultiplier,
-  emptyControlState,
-  stepSpectatorFlight,
-} from '../world/spectatorPhysics.js';
+import { EncryptedAuthCache } from '../security/authCacheVault.js';
+import { clampSpectatorSpeedMultiplier, emptyControlState, stepSpectatorFlight } from '../world/spectatorPhysics.js';
 import type {
   AdapterEvents,
   BotIdentityOverride,
@@ -64,7 +61,7 @@ function normalizeBedrockGameMode(raw: unknown): GameMode {
 function toBedrockYawDeg(mineflayerYawRad: number): number {
   // Mineflayer yaw=0 faces -Z; Bedrock yaw=0 faces +Z, increasing clockwise.
   let deg = 180 - mineflayerYawRad * RAD_TO_DEG;
-  deg = (((deg + 180) % 360) + 360) % 360 - 180;
+  deg = ((((deg + 180) % 360) + 360) % 360) - 180;
   return deg;
 }
 
@@ -89,8 +86,9 @@ function formatBedrockTarget(username: string): string | null {
  *
  * Uses pure-JS `jsp-raknet` by default (zero native C++/Rust build requirement),
  * supports official Xbox/MSA device-code auth for Android, iOS, PlayStation, and
- * Nintendo Switch title IDs, drives movement through tick-paced `player_auth_input`
- * (never teleport mode), and sends private messages via `/msg`, `/tell`, or `/w`.
+ * Nintendo Switch title IDs, seals OAuth token caches at rest via `EncryptedAuthCache`,
+ * drives movement through tick-paced `player_auth_input` (never teleport mode),
+ * and sends private messages via `/msg`, `/tell`, or `/w`.
  */
 export class BedrockAdapter implements PlatformAdapter {
   readonly edition = 'bedrock' as const;
@@ -98,6 +96,7 @@ export class BedrockAdapter implements PlatformAdapter {
   readonly supportsTickCommand = false; // Java-only `/tick freeze`
 
   private client: Client | null = null;
+  private authCache: EncryptedAuthCache | null = null;
   private connected = false;
   private position: Vec3Like | null = null;
   private velocity: Vec3Like = { x: 0, y: 0, z: 0 };
@@ -149,14 +148,33 @@ export class BedrockAdapter implements PlatformAdapter {
 
   async connect(): Promise<void> {
     await this.cleanup();
-    const { bot: botCfg } = this.config;
+    const { bot: botCfg, security: secCfg } = this.config;
 
+    let profilesFolder: string | false = false;
     if (this.authMode === 'microsoft') {
-      fs.mkdirSync(this.authCacheDir, { recursive: true, mode: 0o700 });
-      try {
-        fs.chmodSync(this.authCacheDir, 0o700);
-      } catch {
-        // Ignore on filesystems that do not support POSIX mode bits
+      if (secCfg.encryptAuthCache) {
+        this.authCache = new EncryptedAuthCache({
+          baseDir: this.authCacheDir,
+          botLabel: this.label,
+          edition: 'bedrock',
+          vaultPassphrase: process.env.ADA_VAULT_KEY,
+          rsaPublicKeyPath: secCfg.rsaPublicKeyPath,
+          rsaPrivateKeyPath: secCfg.rsaPrivateKeyPath,
+          preferTmpfs: secCfg.preferTmpfsAuthCache,
+          onWarn: (msg) => this.logger.warn(msg),
+        });
+        profilesFolder = this.authCache.open();
+        this.logger.info(
+          `[BedrockAdapter:${this.label}] Auth cache mode=${this.authCache.getMode()} (sealed=${this.authCache.isEncrypted()})`,
+        );
+      } else {
+        fs.mkdirSync(this.authCacheDir, { recursive: true, mode: 0o700 });
+        try {
+          fs.chmodSync(this.authCacheDir, 0o700);
+        } catch {
+          // Ignore on filesystems that do not support POSIX mode bits
+        }
+        profilesFolder = this.authCacheDir;
       }
     }
 
@@ -189,7 +207,7 @@ export class BedrockAdapter implements PlatformAdapter {
       offline: this.authMode === 'offline',
       version,
       raknetBackend: botCfg.raknetBackend,
-      profilesFolder: this.authMode === 'microsoft' ? this.authCacheDir : false,
+      profilesFolder,
       viewDistance: typeof botCfg.viewDistance === 'number' ? botCfg.viewDistance : 8,
       conLog: null,
       onMsaCode: (data: { verification_uri: string; user_code: string }) => {
@@ -247,6 +265,13 @@ export class BedrockAdapter implements PlatformAdapter {
 
     client.on('spawn', () => {
       this.connected = true;
+      try {
+        this.authCache?.seal();
+      } catch (err) {
+        this.logger.warn(
+          `[BedrockAdapter:${this.label}] Failed to seal auth cache on spawn: ${(err as Error).message}`,
+        );
+      }
       this.startMovementLoop();
       this.events.emit('spawn');
       this.events.emit('gameModeChanged', this.gameMode);
@@ -455,14 +480,24 @@ export class BedrockAdapter implements PlatformAdapter {
     this.connected = false;
     const client = this.client;
     this.client = null;
-    if (!client) return;
-    try {
-      client.disconnect();
-    } catch {
+    if (client) {
       try {
-        client.close();
+        client.disconnect();
       } catch {
-        // Already closed
+        try {
+          client.close();
+        } catch {
+          // Already closed
+        }
+      }
+    }
+    const cache = this.authCache;
+    this.authCache = null;
+    if (cache) {
+      try {
+        cache.close();
+      } catch (err) {
+        this.logger.warn(`[BedrockAdapter:${this.label}] Failed to seal/wipe auth cache: ${(err as Error).message}`);
       }
     }
   }
@@ -517,11 +552,7 @@ export class BedrockAdapter implements PlatformAdapter {
     for (const p of this.players.values()) {
       const distance =
         p.position && this.position
-          ? Math.hypot(
-              p.position.x - this.position.x,
-              p.position.y - this.position.y,
-              p.position.z - this.position.z,
-            )
+          ? Math.hypot(p.position.x - this.position.x, p.position.y - this.position.y, p.position.z - this.position.z)
           : null;
       out.push({
         username: p.username,

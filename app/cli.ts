@@ -7,10 +7,19 @@ import { CHOREOGRAPHY_CATALOG, getCatalogSummary } from './choreography/catalog.
 import { loadConfig, redactConfig } from './config/loader.js';
 import { createLogger } from './core/logger.js';
 import { AdaApplication } from './index.js';
+import { isNativeDiscordWebhook } from './integrations/discord.js';
 import { decryptAesGcm, encryptAesGcm } from './security/aes.js';
 import { AuditChain } from './security/audit.js';
-import { sha256 } from './security/hash.js';
-import { generateRsaKeyPair, getPublicKeyFingerprint, saveRsaKeyPair, signRsaPss, verifyRsaPss } from './security/rsa.js';
+import { EncryptedAuthCache } from './security/authCacheVault.js';
+import { signConfigManifest, verifyConfigManifest } from './security/configIntegrity.js';
+import { sha512 } from './security/hash.js';
+import {
+  generateRsaKeyPair,
+  getPublicKeyFingerprint,
+  saveRsaKeyPair,
+  signRsaPss,
+  verifyRsaPss,
+} from './security/rsa.js';
 import { SecretVault } from './security/vault.js';
 import { evaluateMultiDayAvailability, getPhraseStats, SistersOrchestrator } from './sisters/index.js';
 import type { Logger } from 'winston';
@@ -29,7 +38,7 @@ export function loadDotEnvIfPresent(envPath = path.resolve('.env')): boolean {
     if (eqIdx <= 0) continue;
     const key = line.slice(0, eqIdx).trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    if (Object.prototype.hasOwnProperty.call(process.env, key) && process.env[key] !== undefined) {
+    if (Object.hasOwn(process.env, key) && process.env[key] !== undefined) {
       continue;
     }
     let val = line.slice(eqIdx + 1).trim();
@@ -152,8 +161,11 @@ function printHelp(): void {
   console.log('  decrypt <envelope>           Decrypt AES-256-GCM envelope (ADA_VAULT_KEY)');
   console.log('  sign <file> [-c path]        Sign a file using RSA-PSS SHA-256');
   console.log('  verify <file> <sig> [-c]     Verify an RSA-PSS SHA-256 signature');
-  console.log('  verify-audit [-c path]       Verify SHA-256 hash-chained audit ledger integrity');
-  console.log('  doctor [-c path]             Inspect Node, config, Sisters, crypto keys, vault, and audit');
+  console.log('  sign-config [-c path]        Sign modular config/*.yaml manifest (RSA-PSS + SHA-512)');
+  console.log('  verify-config [-c path]      Verify signed config integrity manifest');
+  console.log('  checkpoint-audit [-c path]   Emit RSA-PSS signed SHA-512 audit checkpoint for off-box anchoring');
+  console.log('  verify-audit [-c path]       Verify SHA-512 (or legacy SHA-256) hash-chained audit ledger');
+  console.log('  doctor [-c path]             Inspect Node, config, auth-cache encryption, keys, vault, and audit');
   console.log('');
 }
 
@@ -174,10 +186,14 @@ async function main(): Promise<void> {
       const targetDir = path.resolve(getFlag(args, '-o') ?? './config');
       const configFile = path.join(targetDir, 'config.yaml');
       if (fs.existsSync(configFile)) {
-        console.log(`Modular config already ready to edit under ${targetDir} (edit bot.yaml, sisters.yaml, world.yaml, etc.).`);
+        console.log(
+          `Modular config already ready to edit under ${targetDir} (edit bot.yaml, sisters.yaml, world.yaml, etc.).`,
+        );
         return;
       }
-      console.log(`Config directory not found at ${targetDir}. Clone the repository config/ directory to start editing.`);
+      console.log(
+        `Config directory not found at ${targetDir}. Clone the repository config/ directory to start editing.`,
+      );
       return;
     }
 
@@ -206,9 +222,7 @@ async function main(): Promise<void> {
       const config = loadConfig({ configPath, resolveVaultSecrets: false });
       const s = config.sisters;
       const previewAvail =
-        s.seed !== null
-          ? new Map(evaluateMultiDayAvailability(s.seed, s.roster, s).map((a) => [a.name, a]))
-          : null;
+        s.seed !== null ? new Map(evaluateMultiDayAvailability(s.seed, s.roster, s).map((a) => [a.name, a])) : null;
       console.log(`Sisters enabled:     ${s.enabled}`);
       console.log(`Max active sisters:  ${Math.min(2, s.maxActiveSisters)} (hard cap: 2)`);
       console.log(`Ada 24/7 primary:    ${s.keepAda24x7} (breaks enabled: ${s.adaBreakEnabled})`);
@@ -220,17 +234,17 @@ async function main(): Promise<void> {
       );
       console.log(`All-leave gap:       ${s.emptyGapEnabled ? `${s.emptyGapMinMs}-${s.emptyGapMaxMs}ms` : 'disabled'}`);
       console.log(`Seed:                ${s.seed === null ? 'random (generated on start)' : s.seed}`);
-      console.log(`Private chat:        ${s.privateChat.enabled ? `/${s.privateChat.command} (includeAda=${s.privateChat.includeAda}, randomWordChance=${s.privateChat.randomWordChance})` : 'disabled'}`);
+      console.log(
+        `Private chat:        ${s.privateChat.enabled ? `/${s.privateChat.command} (includeAda=${s.privateChat.includeAda}, randomWordChance=${s.privateChat.randomWordChance})` : 'disabled'}`,
+      );
       console.log('');
-      console.log(`Primary: ${config.bot.name} (${config.bot.username}, ${config.bot.edition}, auth=${config.bot.auth})`);
+      console.log(
+        `Primary: ${config.bot.name} (${config.bot.username}, ${config.bot.edition}, auth=${config.bot.auth})`,
+      );
       console.log('Roster:');
       for (const m of s.roster) {
         const av = previewAvail?.get(m.name);
-        const avText = av
-          ? av.available
-            ? 'available'
-            : `away until ${av.awayUntil}`
-          : 'seed-dependent';
+        const avText = av ? (av.available ? 'available' : `away until ${av.awayUntil}`) : 'seed-dependent';
         console.log(
           `  • ${m.name.padEnd(10)} user=${m.username.padEnd(18)} personality=${m.personality.padEnd(9)} weight=${m.joinWeight} auth=${m.auth ?? config.bot.auth} status=${avText}`,
         );
@@ -335,12 +349,51 @@ async function main(): Promise<void> {
       return;
     }
 
+    case 'sign-config': {
+      const config = loadConfig({ configPath, resolveVaultSecrets: false });
+      const resolvedCfg = path.resolve(configPath ?? process.env.ADA_CONFIG_PATH ?? './config/config.yaml');
+      const priv = fs.readFileSync(config.security.rsaPrivateKeyPath, 'utf8');
+      const pub = fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8');
+      const manifest = signConfigManifest(resolvedCfg, priv, pub, config.security.configManifestPath);
+      console.log(`Signed ${Object.keys(manifest.files).length} config file(s) with RSA-PSS + SHA-512.`);
+      console.log(`  Manifest:        ${config.security.configManifestPath}`);
+      console.log(`  Key fingerprint: ${manifest.keyFingerprint.slice(0, 16)}...`);
+      return;
+    }
+
+    case 'verify-config': {
+      const config = loadConfig({ configPath, resolveVaultSecrets: false });
+      const resolvedCfg = path.resolve(configPath ?? process.env.ADA_CONFIG_PATH ?? './config/config.yaml');
+      const pub = fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8');
+      const res = verifyConfigManifest(resolvedCfg, pub, config.security.configManifestPath);
+      if (res.valid) {
+        console.log(`Config integrity VALID (${res.filesChecked} files, key=${res.keyFingerprint?.slice(0, 16)}...).`);
+      } else {
+        console.error(`Config integrity FAILED: ${res.reason}`);
+        process.exitCode = 1;
+      }
+      return;
+    }
+
+    case 'checkpoint-audit': {
+      const config = loadConfig({ configPath, resolveVaultSecrets: false });
+      const chain = new AuditChain(config.security.auditLogPath);
+      const priv = fs.existsSync(config.security.rsaPrivateKeyPath)
+        ? fs.readFileSync(config.security.rsaPrivateKeyPath, 'utf8')
+        : undefined;
+      const pub = fs.existsSync(config.security.rsaPublicKeyPath)
+        ? fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8')
+        : undefined;
+      console.log(JSON.stringify(chain.createSignedCheckpoint(priv, pub), null, 2));
+      return;
+    }
+
     case 'verify-audit': {
       const config = loadConfig({ configPath, resolveVaultSecrets: false });
       const chain = new AuditChain(config.security.auditLogPath);
       const result = chain.verify();
       if (result.valid) {
-        console.log(`Audit chain VALID (${result.totalEntries} entries verified).`);
+        console.log(`Audit chain VALID (${result.totalEntries} entries verified, algo=${result.algo ?? 'sha512'}).`);
       } else {
         console.error(
           `Audit chain BROKEN at index ${result.brokenAtIndex}: ${result.reason} (${result.totalEntries} entries)`,
@@ -353,6 +406,7 @@ async function main(): Promise<void> {
     case 'doctor': {
       printBanner();
       const config = loadConfig({ configPath, resolveVaultSecrets: false });
+      const resolvedCfg = path.resolve(configPath ?? process.env.ADA_CONFIG_PATH ?? './config/config.yaml');
       const summary = getCatalogSummary();
       const phraseStats = getPhraseStats();
       const hasEnvFile = fs.existsSync(path.resolve('.env'));
@@ -363,42 +417,97 @@ async function main(): Promise<void> {
       const hasAuthCache = fs.existsSync(config.bot.authCacheDir);
       const auditResult = new AuditChain(config.security.auditLogPath).verify();
 
+      const authCacheProbe = new EncryptedAuthCache({
+        baseDir: config.bot.authCacheDir,
+        botLabel: config.bot.name,
+        edition: config.bot.edition,
+        vaultPassphrase: process.env.ADA_VAULT_KEY,
+        rsaPublicKeyPath: config.security.rsaPublicKeyPath,
+        rsaPrivateKeyPath: config.security.rsaPrivateKeyPath,
+        preferTmpfs: config.security.preferTmpfsAuthCache,
+      });
+
+      const cfgManifestOk =
+        hasPub && fs.existsSync(config.security.configManifestPath)
+          ? verifyConfigManifest(
+              resolvedCfg,
+              fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8'),
+              config.security.configManifestPath,
+            )
+          : null;
+
       const checkPerms = (p: string): string => {
         if (process.platform === 'win32') return 'present';
         const mode = fs.statSync(p).mode & 0o777;
         const octal = mode.toString(8).padStart(3, '0');
-        return (mode & 0o077) === 0 ? `present (mode ${octal} OK)` : `present (WARNING: mode ${octal}, recommend 0600/0700)`;
+        return (mode & 0o077) === 0
+          ? `present (mode ${octal} OK)`
+          : `present (WARNING: mode ${octal}, recommend 0600/0700)`;
       };
 
       // Live in-memory cryptographic self-test (no secrets written to disk)
       const probeKey = crypto.randomBytes(32).toString('base64');
       const probePayload = `ada-self-test-${crypto.randomBytes(6).toString('hex')}`;
       const roundTripOk = decryptAesGcm(encryptAesGcm(probePayload, probeKey), probeKey) === probePayload;
-      const hashOk = sha256('ada').length === 64;
-      const targetDisplay = config.bot.host.startsWith('enc:') ? '[vault-encrypted]' : `${config.bot.host}:${config.bot.port}`;
+      const hashOk = sha512('ada').length === 128;
+      const targetDisplay = config.bot.host.startsWith('enc:')
+        ? '[vault-encrypted]'
+        : `${config.bot.host}:${config.bot.port}`;
+      const wh = config.integrations.discord;
+      const webhookSummary = !wh.enabled
+        ? 'disabled'
+        : wh.webhookMode === 'relay' ||
+            (wh.webhookMode === 'auto' && wh.statusWebhook && !isNativeDiscordWebhook(wh.statusWebhook))
+          ? 'custom relay (HMAC-SHA256 + SHA-512)'
+          : 'native Discord (custom HMAC headers omitted)';
 
       console.log(`Node.js:          ${process.version}`);
-      console.log(`.env file:        ${hasEnvFile ? 'present (auto-loaded)' : 'not present (optional; copy .env.example)'}`);
+      console.log(
+        `.env file:        ${hasEnvFile ? 'present (auto-loaded)' : 'not present (optional; copy .env.example)'}`,
+      );
       console.log(`ADA_VAULT_KEY:    ${hasVaultKey ? 'set' : 'unset'}`);
       console.log(`Edition:          ${config.bot.edition} (${config.bot.version})`);
-      console.log(`Auth mode:        ${config.bot.auth}${config.bot.edition === 'bedrock' ? ` (platform=${config.bot.bedrockAuthPlatform})` : ''}`);
-      console.log(`Auth cache dir:   ${hasAuthCache ? checkPerms(config.bot.authCacheDir) : 'not created yet (will use 0700)'}`);
+      console.log(
+        `Auth mode:        ${config.bot.auth}${config.bot.edition === 'bedrock' ? ` (platform=${config.bot.bedrockAuthPlatform})` : ''}`,
+      );
+      console.log(
+        `Auth cache mode:  ${authCacheProbe.getMode()}${authCacheProbe.isEncrypted() ? ' (encrypted at rest)' : ' (run: ada keygen or set ADA_VAULT_KEY)'}`,
+      );
+      console.log(
+        `Auth cache dir:   ${hasAuthCache ? checkPerms(config.bot.authCacheDir) : 'not created yet (ephemeral /dev/shm or 0700)'}`,
+      );
       console.log(`Target:           ${targetDisplay}`);
-      console.log(`Auto-rejoin:      ${config.lifecycle.autoReconnect} (base=${config.lifecycle.reconnectBaseMs}ms, max=${config.lifecycle.reconnectMaxMs}ms, maxFailures=${config.lifecycle.maxConsecutiveFailures})`);
+      console.log(
+        `Auto-rejoin:      ${config.lifecycle.autoReconnect} (base=${config.lifecycle.reconnectBaseMs}ms, max=${config.lifecycle.reconnectMaxMs}ms, maxFailures=${config.lifecycle.maxConsecutiveFailures})`,
+      );
       console.log(`Spectator-only:   ${config.bot.spectatorOnly}`);
-      console.log(`Sisters mode:     ${config.sisters.enabled ? `enabled (${config.sisters.roster.map((r) => r.name).join(', ')})` : 'disabled'}`);
-      console.log(`Pathfinding:      ${config.world.pathfinding.enabled ? 'enabled (3D A* + mineflayer-pathfinder)' : 'disabled'}`);
-      console.log(`Pre-leave unfreeze: ${config.world.tickFreeze.unfreezeBeforeDisconnect} (force=${config.world.tickFreeze.forceUnfreezeBeforeDisconnect})`);
+      console.log(
+        `Sisters mode:     ${config.sisters.enabled ? `enabled (${config.sisters.roster.map((r) => r.name).join(', ')})` : 'disabled'}`,
+      );
+      console.log(
+        `Pathfinding:      ${config.world.pathfinding.enabled ? 'enabled (3D A* + mineflayer-pathfinder)' : 'disabled'}`,
+      );
+      console.log(
+        `Pre-leave unfreeze: ${config.world.tickFreeze.unfreezeBeforeDisconnect} (force=${config.world.tickFreeze.forceUnfreezeBeforeDisconnect})`,
+      );
       console.log(`Choreography:     ${summary.total} actions (${summary.spectatorReady} spectator-ready)`);
       console.log(`Player phrases:   ${phraseStats.total} natural PM phrases`);
-      console.log(`Crypto self-test: ${roundTripOk && hashOk ? 'PASS (AES-256-GCM + SHA-256)' : 'FAIL'}`);
-      console.log(`RSA private key:  ${hasPriv ? checkPerms(config.security.rsaPrivateKeyPath) : 'missing (run: ada keygen)'}`);
+      console.log(`Crypto self-test: ${roundTripOk && hashOk ? 'PASS (AES-256-GCM + SHA-512)' : 'FAIL'}`);
+      console.log(
+        `RSA private key:  ${hasPriv ? checkPerms(config.security.rsaPrivateKeyPath) : 'missing (run: ada keygen)'}`,
+      );
       console.log(
         `RSA public key:   ${hasPub ? `present (${getPublicKeyFingerprint(fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8')).slice(0, 16)}...)` : 'missing'}`,
       );
+      console.log(
+        `Config manifest:  ${cfgManifestOk === null ? 'unsigned (run: ada sign-config)' : cfgManifestOk.valid ? `valid (${cfgManifestOk.filesChecked} files)` : `FAILED (${cfgManifestOk.reason})`}`,
+      );
       console.log(`AES vault:        ${hasVault ? checkPerms(config.security.vaultPath) : 'not initialized yet'}`);
-      console.log(`Audit ledger:     ${auditResult.valid ? `valid (${auditResult.totalEntries} entries)` : `BROKEN (${auditResult.reason})`}`);
-      if (!roundTripOk || !hashOk || !auditResult.valid) {
+      console.log(
+        `Audit ledger:     ${auditResult.valid ? `valid (${auditResult.totalEntries} entries, ${auditResult.algo ?? 'sha512'})` : `BROKEN (${auditResult.reason})`}`,
+      );
+      console.log(`Webhook mode:     ${webhookSummary}`);
+      if (!roundTripOk || !hashOk || !auditResult.valid || (cfgManifestOk !== null && !cfgManifestOk.valid)) {
         process.exitCode = 1;
       }
       return;
@@ -408,6 +517,21 @@ async function main(): Promise<void> {
       printBanner();
       const config = loadConfig({ configPath });
       const logger = createLogger(config.logging);
+      const resolvedCfg = path.resolve(configPath ?? process.env.ADA_CONFIG_PATH ?? './config/config.yaml');
+      if (config.security.requireSignedConfig) {
+        if (!fs.existsSync(config.security.rsaPublicKeyPath)) {
+          throw new Error(
+            `security.requireSignedConfig=true, but RSA public key is missing: ${config.security.rsaPublicKeyPath}`,
+          );
+        }
+        const pub = fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8');
+        const check = verifyConfigManifest(resolvedCfg, pub, config.security.configManifestPath);
+        if (!check.valid) {
+          throw new Error(`Config integrity verification failed: ${check.reason}`);
+        }
+        logger.info(`[Security] Signed config manifest verified (${check.filesChecked} files, RSA-PSS + SHA-512).`);
+      }
+
       const runner: { stop: (reason?: string) => Promise<void>; start: () => Promise<void> } = config.sisters.enabled
         ? new SistersOrchestrator({ config, logger })
         : new AdaApplication({ config, logger });
@@ -436,8 +560,7 @@ async function main(): Promise<void> {
 }
 
 const isMainModule =
-  typeof process.argv[1] === 'string' &&
-  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  typeof process.argv[1] === 'string' && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMainModule) {
   main().catch((err: unknown) => {

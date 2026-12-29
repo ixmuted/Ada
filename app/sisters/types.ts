@@ -6,13 +6,7 @@ import type { LifecycleState } from '../core/lifecycle.js';
 
 export type BotRole = 'ada' | 'sister';
 
-export type PresenceScene =
-  | 'ada_only'
-  | 'ada_plus_one'
-  | 'ada_plus_two'
-  | 'one_sister'
-  | 'two_sisters'
-  | 'empty_gap';
+export type PresenceScene = 'ada_only' | 'ada_plus_one' | 'ada_plus_two' | 'one_sister' | 'two_sisters' | 'empty_gap';
 
 export type FormationMode = 'together' | 'apart' | 'rendezvous';
 

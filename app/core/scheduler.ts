@@ -1,7 +1,7 @@
 export interface ScheduleConfig {
   enabled: boolean;
   activeStartUtc: string; // HH:MM
-  activeEndUtc: string;   // HH:MM
+  activeEndUtc: string; // HH:MM
   sessionMaxMinutes: number;
   restBreakMinutes: number;
 }
@@ -38,8 +38,7 @@ export function msUntilActiveWindow(config: ScheduleConfig, now = new Date()): n
   if (!config.enabled || isWithinActiveWindow(config, now)) return 0;
   const start = parseMinutes(config.activeStartUtc);
   const currentMsInDay =
-    ((now.getUTCHours() * 60 + now.getUTCMinutes()) * 60 + now.getUTCSeconds()) * 1000 +
-    now.getUTCMilliseconds();
+    ((now.getUTCHours() * 60 + now.getUTCMinutes()) * 60 + now.getUTCSeconds()) * 1000 + now.getUTCMilliseconds();
   const startMsInDay = start * 60 * 1000;
   let diff = startMsInDay - currentMsInDay;
   if (diff <= 0) diff += 24 * 60 * 60 * 1000;

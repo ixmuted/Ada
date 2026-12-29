@@ -1,19 +1,36 @@
 # Security Policy
 
-## Cryptographic Primitives
+## Cryptographic Architecture & Actual Runtime Wiring
 
-- **AES-256-GCM** (`src/security/aes.ts`): Authenticated encryption with random 96-bit IV, 128-bit GCM auth tag, `scrypt` KDF (`N=16384, r=8, p=1`), optional Additional Authenticated Data (AAD), and versioned envelope format (`v1:<salt>:<iv>:<tag>:<ciphertext>`). Used by `SecretVault` (`data/vault.enc`, mode `0600`).
-- **RSA-OAEP / RSA-PSS + Hybrid Envelopes** (`src/security/rsa.ts`): 2048/3072/4096-bit SPKI/PKCS8 PEM keys (`0600` private key mode), SHA-256 OAEP key wrapping for hybrid AES-256-GCM envelopes, and SHA-256 RSA-PSS detached signing/verification.
-- **SHA-256 / SHA-512 / HMAC-SHA256** (`src/security/hash.ts`): Canonical JSON digests, optional `X-Ada-Signature-256` webhook signing, and constant-time comparison via `crypto.timingSafeEqual`.
-- **Tamper-Evident Audit Chain** (`src/security/audit.ts`): Append-only JSONL ledger chaining `SHA-256(prevHash + canonicalJson(entry))`. Verify anytime with `ada verify-audit`.
-- **Secret Redaction** (`src/core/logger.ts`): Scrubs Discord webhook URLs, bearer tokens, and `ada_*` tokens before printing or writing logs.
+All primitives use Node.js built-in `node:crypto` (zero custom crypto, zero stubs):
 
-## Operational Best Practices
+- **Encrypted Microsoft/Xbox OAuth Token Cache (`app/security/authCacheVault.ts`):**
+  - Wired into both `JavaAdapter` and `BedrockAdapter`.
+  - Seals `prismarine-auth` token JSON files at rest into `<authCacheDir>.enc` (`mode 0600`) using the strongest available mode:
+    1. `hybrid_rsa_aes_passphrase` (**RSA-2048/3072/4096-OAEP-SHA256** key wrap + **AES-256-GCM** DEK encryption + outer **AES-256-GCM + scrypt** layer via `ADA_VAULT_KEY` + **SHA-512** digest + **RSA-PSS** signature).
+    2. `hybrid_rsa_aes` (RSA keypair without `ADA_VAULT_KEY`).
+    3. `aes_passphrase` (`ADA_VAULT_KEY` without RSA keypair).
+    4. `plaintext_fallback` (warns loudly if neither key is configured — never fakes encryption).
+  - Unseals into an ephemeral `0700` directory preferring Linux RAM-backed **`/dev/shm`** tmpfs, seals immediately on `spawn`, and **overwrites with zeros before deleting** on disconnect/shutdown.
+  - Binds AAD to `edition:botLabel` so a sealed archive for one bot cannot be swapped onto another.
+- **RSA-PSS + SHA-512 Config Integrity Manifest (`app/security/configIntegrity.ts`):**
+  - Run `ada sign-config` to write `config/.integrity.json` containing SHA-512 digests of `config/config.yaml` and every included YAML file, signed with **RSA-PSS-SHA256**.
+  - Verify anytime via `ada verify-config` / `ada doctor`, or enforce on boot with `security.requireSignedConfig: true`.
+- **AES-256-GCM Secrets Vault (`app/security/aes.ts`, `app/security/vault.ts`):**
+  - `scrypt` KDF (`N=16384, r=8, p=1`), random 96-bit IV, 128-bit GCM auth tag, AAD, atomic `0600` persistence. Resolves `enc:<key>` references for `bot.host`, Discord webhook URL, and HMAC secret.
+- **SHA-512 Hash-Chained Audit Ledger & Off-Box Anchoring (`app/security/audit.ts`):**
+  - New ledgers default to **`version: 2` (SHA-512, 128-hex digests)** with constant-time verification (`crypto.timingSafeEqual`). Legacy `version: 1` SHA-256 ledgers remain verifiable (algorithm downgrades mid-chain are rejected).
+  - Supports **RSA-PSS signed checkpoints** (`ada checkpoint-audit` or `security.auditAnchorToWebhook: true`) anchored off-box and verified via `verifyAgainstCheckpoint()` to detect truncation or full-chain recomputation.
+- **Webhook Signing Honesty (`app/integrations/discord.ts`):**
+  - Standard `discord.com/api/webhooks/*` endpoints **ignore** custom HMAC headers. In `webhookMode: "auto"`, Ada omits custom HMAC headers for native Discord URLs and logs an informational notice.
+  - When routing through a custom verifying relay URL (or `webhookMode: "relay"`), Ada sends `X-Ada-Timestamp`, `X-Ada-Body-SHA512`, and timestamp-bound `X-Ada-Signature-256`, paired with a real constant-time, replay-checked verifier: `verifyWebhookSignature()`.
+- **Log Redaction (`app/core/logger.ts`):**
+  - Scrubs webhook URLs, bearer tokens, `access_token`/`refresh_token`/`password`/`ADA_VAULT_KEY` (quoted or unquoted), and both raw-key and passphrase-derived `v1:` AES-256-GCM envelopes — while leaving interactive Microsoft device-code `user_code` values readable.
 
-- Never commit `config/config.yaml`, `.env`, `keys/*.pem`, `data/vault.enc`, `logs/`, or personal screenshots/IPs.
-- Prefer `enc:<key>` vault references for Discord webhook URLs and HMAC secrets.
-- Always run Ada only on Minecraft servers you own or where automated companion bots are explicitly authorized.
-- For Bedrock/Microsoft authentication, Ada uses official `prismarine-auth` device-code flow (`onMsaCode`) rather than asking for raw passwords.
+## Honest Threat Model Limitations
+
+- **Same-host compromise:** If an attacker obtains shell/root access on the **same machine** storing `.env` (`ADA_VAULT_KEY`), `keys/ada_rsa_private.pem`, and the live Node.js process, no local-only encryption can prevent key extraction or memory dumping. Protect production bots by isolating the host, injecting `ADA_VAULT_KEY` / keys via Docker secrets or a KMS/HSM instead of plaintext `.env` files, and pushing audit checkpoints **off-box**.
+- **Operational hygiene:** Never commit `.env`, `keys/*.pem`, `data/`, `logs/`, `config/*.local.yaml`, or personal IPs/screenshots.
 
 ## Reporting Vulnerabilities
 

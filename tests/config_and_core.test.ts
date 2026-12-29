@@ -135,9 +135,7 @@ describe('SessionScheduler & Logger redaction', () => {
   });
 
   it('scrubs Discord webhooks and bearer tokens from log messages', () => {
-    const scrubbed = redactSecrets(
-      'POST https://discord.com/api/webhooks/111/secret Authorization: Bearer abcdef123',
-    );
+    const scrubbed = redactSecrets('POST https://discord.com/api/webhooks/111/secret Authorization: Bearer abcdef123');
     expect(scrubbed).not.toContain('secret');
     expect(scrubbed).not.toContain('abcdef123');
   });

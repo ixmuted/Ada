@@ -84,10 +84,7 @@ export class BotInstance {
       maxConsecutiveFailures: options.baseConfig.lifecycle.maxConsecutiveFailures,
     });
 
-    this.geofence = new GeofenceManager(
-      options.baseConfig.world.geofence,
-      options.baseConfig.world.waypoints,
-    );
+    this.geofence = new GeofenceManager(options.baseConfig.world.geofence, options.baseConfig.world.waypoints);
 
     this.tickController = new TickController(
       this.adapter,
@@ -251,7 +248,12 @@ export class BotInstance {
     if (this.voluntaryExit) return;
 
     const decision = this.lifecycle.handleDisconnect(reason);
-    if (decision.reason === 'already_scheduled' || decision.reason === 'paused' || decision.reason === 'stopping' || decision.reason === 'stopped') {
+    if (
+      decision.reason === 'already_scheduled' ||
+      decision.reason === 'paused' ||
+      decision.reason === 'stopping' ||
+      decision.reason === 'stopped'
+    ) {
       // Even when autoReconnect=false, still emit the first event for this epoch
       if (decision.reason === 'already_scheduled' || decision.reason === 'paused' || decision.reason === 'stopping') {
         return;
@@ -316,7 +318,10 @@ export class BotInstance {
    * Gracefully stop choreography, send `/tick unfreeze` (when `unfreeze` is true or forced)
    * while the socket is still writable, and then disconnect.
    */
-  async leaveVoluntarily(reason: string, options: { forceUnfreeze?: boolean; skipUnfreeze?: boolean } = {}): Promise<boolean> {
+  async leaveVoluntarily(
+    reason: string,
+    options: { forceUnfreeze?: boolean; skipUnfreeze?: boolean } = {},
+  ): Promise<boolean> {
     this.voluntaryExit = true;
     this.clearTimers();
     this.lifecycle.markStopping();
