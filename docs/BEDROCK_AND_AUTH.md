@@ -63,14 +63,18 @@ Mojang transitioned Minecraft to year-based versioning (`26.x`) in 2026:
 
 | Edition | Latest Official Release (Dec 2026) | Latest Version Supported by Installed Packages | Package Pin |
 |---|---|---|---|
-| **Java Edition** | `26.4` (Dec 8, 2026) / `26.4.1` (Dec 17, 2026) | `1.21.11` & **`26.1`** (`26.2`–`26.4.1` lag upstream) | `mineflayer@4.39.1`, `minecraft-data@3.120.0` |
-| **Bedrock Edition** | `26.70` (Dec 8, 2026) / `26.71` (Dec 15, 2026) | **`1.26.70`** (latest registry-safe build) | `bedrock-protocol@3.59.0`, `minecraft-data@3.120.0` |
+| **Java Edition** | `26.4` (Dec 8, 2026) / `26.4.1` (Dec 17, 2026) | `1.21.11` & **`26.1`** (requires **ViaVersion + ViaBackwards** for `26.4`/`26.4.1`) | `mineflayer@4.39.1`, `minecraft-protocol@1.68.0`, `minecraft-data@3.120.0` |
+| **Bedrock Edition** | `26.70` (Dec 8, 2026) / `26.71` (Dec 15, 2026) | **`1.26.70`** in `minecraft-data` (`bedrock-protocol` `CURRENT_VERSION` is `1.26.45`; `1.26.71` not yet in `minecraft-data@3.120.0`) | `bedrock-protocol@3.59.0`, `minecraft-data@3.120.0` |
 
-### Intentional Dependency Pins
+### Runtime & Dependency Pins
+- **Node.js `26` Active LTS (`26.15.1` 'Lithium', Dec 17, 2026):** `Dockerfile`, CI, `engines`, and `@types/node@^26.6.12` target Node.js 26 LTS (which also fixes **CVE-2026-143945** in `JSON.parse`). Pull fresh `node:26-alpine` images when building Docker containers.
 - **`bedrock-protocol@3.59.0` (not `3.62.0`):** `bedrock-protocol@3.62.0` introduced an unpublished Git dependency (`"prismarine-xbox-services": "github:PrismarineJS/prismarine-xbox-services#052a9676f514c5470a723651b1dbb1adcf238944"`), which npm 12 rejects under default policy (`EALLOWGIT`). Staying on `3.59.0` preserves pure-registry, reproducible installs via `npm ci`.
-- **`@types/node@^22.19.0` (not `26.x`):** Both the runtime environment and `Dockerfile` target **Node.js 22** (`node:22-alpine`). Keeping `@types/node` on the `22.x` line prevents TypeScript from accepting APIs unavailable at runtime.
 - **`mineflayer-pathfinder@2.4.5`:** Latest published npm release.
 - **`prismarine-auth@3.1.1`:** Latest published npm release implementing real OAuth2 device-code → Xbox Live → XSTS → Minecraft Java / Bedrock + PlayFab flows.
+
+### Minecraft `26.4` Compatibility Note
+- Vanilla **Java `26.4` / `26.4.1`** servers are **not natively supported** yet by npm `mineflayer@4.39.1` / `minecraft-data@3.120.0` (upstream PRs for `26.2`/`26.3` are still unmerged on GitHub: `mineflayer#3952`, `#4189`, `#4206`). To connect Ada to a Java `26.4` / `26.4.1` server today, run **ViaVersion + ViaBackwards** on the server/proxy and set `bot.version: "1.21.11"` (or `"26.1"`).
+- Note that Bedrock does **not** have a `26.4` release — Mojang's matching December 2026 "Deep Freeze" Bedrock release is **`26.70`** (with hotfix **`26.71`**). `minecraft-data@3.120.0` includes `1.26.70` data, though `1.26.71` is not yet added.
 
 ### Known Upstream Auth Caveat
 - **Java Edition HTTP 403 (`prismarine-auth` issue #182, Sep 2026):** Beyond accounts that do not own Java Edition, some users have reported upstream HTTP `403` errors when authenticating against `Titles.MinecraftJava` due to Mojang/Entra request-filtering changes. Ada surfaces auth failures honestly and classifies `auth_failed` as a moderation/access disconnect (never faking login or looping endlessly).

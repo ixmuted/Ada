@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [22]
+        node-version: [26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -22,5 +22,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
-      - run: node dist/cli.js validate -c config/config.example.yaml
+      - run: node dist/cli.js validate -c config/config.yaml
+      - run: node dist/cli.js sisters -c config/config.yaml
+      - run: node dist/cli.js doctor -c config/config.yaml
       - run: node dist/cli.js catalog | head -n 5
