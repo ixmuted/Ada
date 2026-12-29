@@ -14,21 +14,25 @@ import type {
 } from '../app/adapters/types.js';
 import { BEDROCK_AUTH_PLATFORM_MAP } from '../app/adapters/bedrockAdapter.js';
 import { createSeededRng } from '../app/choreography/math.js';
-import { installShutdownHandlers } from '../app/cli.js';
-import { getDefaultConfig, loadConfig } from '../app/config/loader.js';
+import { installShutdownHandlers, loadDotEnvIfPresent } from '../app/cli.js';
+import { getDefaultConfig, loadConfig, redactConfig } from '../app/config/loader.js';
 import { classifyDisconnectReason, isModerationDisconnect } from '../app/core/errors.js';
 import { TypedEventEmitter } from '../app/core/eventBus.js';
 import { BotHealthMonitor, OperationCircuitBreaker } from '../app/core/health.js';
-import { createLogger } from '../app/core/logger.js';
+import { createLogger, redactSecrets } from '../app/core/logger.js';
+import { encryptAesGcm } from '../app/security/aes.js';
+import { SecretVault } from '../app/security/vault.js';
 import {
   applyChatStyle,
   buildAdaProfile,
   buildSisterProfile,
+  classifyMessageIntent,
   FormationCoordinator,
   generateRandomWordPhrase,
   getPhraseStats,
   MessagePicker,
   PERSONAL_PHRASES,
+  pickReplyCategories,
   PLAYER_PHRASES,
   PrivateChatCoordinator,
   SistersOrchestrator,
@@ -721,5 +725,308 @@ sisters:
         resolve();
       }, 150);
     });
+  });
+
+  it('auto-rejoins Ada with backoff and recovers unexpectedly dropped sisters', async () => {
+    const dir = makeTmpDir();
+    const cfg = getDefaultConfig();
+    cfg.security.auditLogPath = path.join(dir, 'rejoin-audit.jsonl');
+    cfg.logging.file = path.join(dir, 'rejoin.log');
+    cfg.choreography.enabled = false;
+    cfg.world.tickFreeze.unfreezeFlushMs = 50;
+    cfg.lifecycle.autoReconnect = true;
+    cfg.lifecycle.reconnectMinMs = 80;
+    cfg.lifecycle.reconnectBaseMs = 100;
+    cfg.lifecycle.reconnectMaxMs = 400;
+    cfg.lifecycle.reconnectJitterRatio = 0;
+    cfg.lifecycle.maxConsecutiveFailures = 5;
+    cfg.sisters.enabled = true;
+    cfg.sisters.seed = 42;
+    cfg.sisters.keepAda24x7 = true;
+    cfg.sisters.adaReplacementDelayMs = 400;
+    cfg.sisters.emptyGapEnabled = false;
+    cfg.sisters.privateChat.enabled = false;
+
+    const adapters = new Map<string, MockSisterAdapter>();
+    const logger = createLogger({ level: 'error', prettyConsole: false });
+    const orch = new SistersOrchestrator({
+      config: cfg,
+      logger,
+      adapterFactory: (profile) => {
+        const m = new MockSisterAdapter(profile.identity.username, true);
+        adapters.set(profile.name, m);
+        return m;
+      },
+    });
+
+    await orch.start();
+    await orch.applyScene('ada_plus_one');
+    expect(orch.getStatus().adaOnline).toBe(true);
+    expect(orch.getStatus().activeSisterCount).toBe(1);
+
+    // Unexpected Ada drop -> Ada autorejoins automatically after backoff
+    const adaMock = adapters.get('Ada')!;
+    adaMock.connected = false;
+    adaMock.events.emit('end', 'ECONNRESET');
+    expect(orch.getStatus().adaOnline).toBe(false);
+    await new Promise((r) => setTimeout(r, 260));
+    expect(orch.getStatus().adaOnline).toBe(true);
+
+    // Unexpected sister drop -> sister recovers automatically to preserve scene target
+    const activeSister = [...adapters.values()].find((a) => a.username !== adaMock.username && a.connected)!;
+    activeSister.connected = false;
+    activeSister.events.emit('end', 'ETIMEDOUT');
+    expect(orch.getStatus().activeSisterCount).toBe(0);
+    await new Promise((r) => setTimeout(r, 260));
+    expect(orch.getStatus().activeSisterCount).toBe(1);
+
+    await orch.stop('done');
+  });
+});
+
+describe('Intent-aware probabilistic chat, seeded topics & echo/cooldown anti-loop', () => {
+  it('classifies casual Minecraft intents and picks coherent reply categories', () => {
+    expect(classifyMessageIntent('i will go now')).toBe('brb_leave');
+    expect(classifyMessageIntent('gotta go ttyl')).toBe('brb_leave');
+    expect(classifyMessageIntent('bye!')).toBe('brb_leave');
+    expect(classifyMessageIntent('hey there')).toBe('greetings');
+    expect(classifyMessageIntent('my ping is spiking')).toBe('technical');
+    expect(classifyMessageIntent('where r u')).toBe('meetup');
+    expect(classifyMessageIntent('nice sunset tonight')).toBe('world');
+    expect(classifyMessageIntent('are u lagging?')).toBe('questions');
+
+    const rng = createSeededRng(10);
+    expect(pickReplyCategories('brb_leave', 'i will go now', null, rng)).toEqual(['brb_leave']);
+    expect(pickReplyCategories('questions', 'are u lagging?', null, rng)).toEqual(['technical', 'replies']);
+    expect(pickReplyCategories('greetings', 'hey', null, rng)).toEqual(['greetings', 'casual']);
+    expect(pickReplyCategories('replies', 'yeah', 'world', () => 0.1)).toEqual(['world', 'replies']);
+  });
+
+  it('replies to farewells probabilistically (not 0% and not 100%) with brb_leave phrases, suppresses echoes, and enforces cooldown', async () => {
+    const logger = createLogger({ level: 'error', prettyConsole: false });
+    const cfg = getDefaultConfig();
+    const rng = createSeededRng(2026);
+    const sent: Array<{ from: string; to: string; msg: string }> = [];
+    const pc = new PrivateChatCoordinator(
+      {
+        enabled: true,
+        command: 'msg',
+        minIntervalMs: 60_000,
+        maxIntervalMs: 120_000,
+        replyChance: 0.65,
+        secondReplyChance: 0.3,
+        includeAda: true,
+        randomWordChance: 0,
+        typingMsPerChar: 0,
+        minReplyDelayMs: 5,
+        maxReplyDelayMs: 10,
+      },
+      rng,
+      logger,
+    );
+    const ada = buildAdaProfile(cfg);
+    const clara = buildSisterProfile(cfg.sisters.roster[2], cfg);
+    pc.register({
+      profile: ada,
+      isOnline: () => true,
+      getUsername: () => ada.identity.username,
+      whisper: async (to, msg) => {
+        sent.push({ from: 'Ada', to, msg });
+        return true;
+      },
+    });
+    pc.register({
+      profile: clara,
+      isOnline: () => true,
+      getUsername: () => clara.identity.username,
+      whisper: async (to, msg) => {
+        sent.push({ from: 'Clara', to, msg });
+        return true;
+      },
+    });
+
+    // Over 25 farewell messages spaced past cooldown, Clara says bye MOST of the time, not 100%
+    let repliedCount = 0;
+    let skippedCount = 0;
+    let clock = 100_000;
+    for (let i = 0; i < 25; i++) {
+      const outcome = await pc.handleIncomingWhisper('Clara', ada.identity.username, 'i will go now', {
+        immediate: true,
+        now: clock,
+      });
+      if (outcome === 'replied') repliedCount += 1;
+      if (outcome === 'skipped_probability') skippedCount += 1;
+      clock += 10_000;
+    }
+    expect(repliedCount).toBeGreaterThan(5);
+    expect(skippedCount).toBeGreaterThan(0);
+
+    // Every reply sent by Clara is actually drawn from brb_leave phrases
+    const farewellSet = new Set(
+      PLAYER_PHRASES.filter((p) => p.category === 'brb_leave').map((p) => p.text.toLowerCase()),
+    );
+    for (const s of sent) {
+      const normalized = s.msg.toLowerCase().replace(/[.!]+$/g, '').trim();
+      const matchesFarewell = [...farewellSet].some((f) => normalized.includes(f.replace(/[.!]+$/g, '')));
+      expect(matchesFarewell, `unexpected non-farewell reply: "${s.msg}"`).toBe(true);
+    }
+
+    // Echo suppression: when Clara sends a message, Ada hearing that exact echo must ignore it
+    const lastSent = sent[sent.length - 1];
+    expect(
+      await pc.handleIncomingWhisper('Ada', clara.identity.username, lastSent.msg, {
+        immediate: true,
+        now: Date.now(),
+      }),
+    ).toBe('ignored_echo');
+
+    // Cooldown guard: rapid back-to-back non-echo whisper is throttled
+    await pc.handleIncomingWhisper('Clara', ada.identity.username, 'hey', {
+      immediate: true,
+      now: clock + 20_000,
+    });
+    expect(
+      await pc.handleIncomingWhisper('Clara', ada.identity.username, 'hey again', {
+        immediate: true,
+        now: clock + 20_500,
+      }),
+    ).toBe('ignored_cooldown');
+  });
+
+  it('tracks seeded conversation topic across turns and closes it on farewell', async () => {
+    const logger = createLogger({ level: 'error', prettyConsole: false });
+    const cfg = getDefaultConfig();
+    const pc = new PrivateChatCoordinator(
+      {
+        enabled: true,
+        command: 'msg',
+        minIntervalMs: 60_000,
+        maxIntervalMs: 120_000,
+        replyChance: 1,
+        secondReplyChance: 0,
+        includeAda: true,
+        randomWordChance: 0,
+        typingMsPerChar: 0,
+        minReplyDelayMs: 5,
+        maxReplyDelayMs: 10,
+      },
+      () => 0.1, // deterministic roll that always replies & seeds 2 turns
+      logger,
+    );
+    const ada = buildAdaProfile(cfg);
+    const eve = buildSisterProfile(cfg.sisters.roster[0], cfg);
+    pc.register({
+      profile: ada,
+      isOnline: () => true,
+      getUsername: () => ada.identity.username,
+      whisper: async () => true,
+    });
+    pc.register({
+      profile: eve,
+      isOnline: () => true,
+      getUsername: () => eve.identity.username,
+      whisper: async () => true,
+    });
+
+    await pc.handleIncomingWhisper('Eve', ada.identity.username, 'nice rain view', {
+      immediate: true,
+      now: 10_000,
+    });
+    expect(pc.getActiveTopic(10_500)?.topic).toBe('world');
+    expect(pc.getActiveTopic(10_500)?.turnsLeft).toBeGreaterThanOrEqual(1);
+
+    await pc.handleIncomingWhisper('Eve', ada.identity.username, 'gotta go bye', {
+      immediate: true,
+      now: 20_000,
+    });
+    expect(pc.getActiveTopic(20_500)).toBeNull();
+  });
+});
+
+describe('Security wiring, secret redaction & .env.example completeness', () => {
+  it('resolves enc:<key> vault references for bot.host and redacts resolved host', () => {
+    const dir = makeTmpDir();
+    const vaultPath = path.join(dir, 'vault.enc');
+    const cfgPath = path.join(dir, 'config.yaml');
+    const key = 'test-master-passphrase-12345';
+    const vault = new SecretVault(vaultPath, key);
+    vault.set('server_host', 'private.example.internal');
+    vault.set('webhook', 'https://discord.com/api/webhooks/12345/secret');
+
+    fs.writeFileSync(
+      cfgPath,
+      `
+bot:
+  host: "enc:server_host"
+security:
+  vaultPath: "${vaultPath}"
+integrations:
+  discord:
+    enabled: true
+    statusWebhook: "enc:webhook"
+`,
+      'utf8',
+    );
+
+    const loaded = loadConfig({
+      configPath: cfgPath,
+      env: { ADA_VAULT_KEY: key },
+    });
+    expect(loaded.bot.host).toBe('private.example.internal');
+    expect(loaded.integrations.discord.statusWebhook).toBe('https://discord.com/api/webhooks/12345/secret');
+    const redacted = redactConfig(loaded) as { bot: { host: string }; integrations: { discord: { statusWebhook: string } } };
+    expect(redacted.bot.host).toBe('[REDACTED]');
+    expect(redacted.integrations.discord.statusWebhook).toBe('[REDACTED]');
+  });
+
+  it('scrubs tokens, passwords, ADA_VAULT_KEY, and AES envelopes in logs while preserving device user_code', () => {
+    const envelope = encryptAesGcm('secret-data', 'strong-passphrase');
+    const sample =
+      `access_token=abc123secret refresh_token="xyz789secret" ADA_VAULT_KEY=mykey ` +
+      `{"password":"hidden"} env=${envelope} ` +
+      `Open https://www.microsoft.com/link and enter code: WXYZ-1234`;
+    const scrubbed = redactSecrets(sample);
+    expect(scrubbed).not.toContain('abc123secret');
+    expect(scrubbed).not.toContain('xyz789secret');
+    expect(scrubbed).not.toContain('mykey');
+    expect(scrubbed).not.toContain('hidden');
+    expect(scrubbed).not.toContain(envelope);
+    expect(scrubbed).toContain('WXYZ-1234');
+  });
+
+  it('loads .env without overriding already-set env vars and lists every ADA_* env var in .env.example', () => {
+    const dir = makeTmpDir();
+    const envPath = path.join(dir, '.env');
+    fs.writeFileSync(
+      envPath,
+      '# comment\nADA_TEST_ONLY_FOO="hello"\nADA_TEST_ONLY_BAR=world\n',
+      'utf8',
+    );
+    const prevFoo = process.env.ADA_TEST_ONLY_FOO;
+    const prevBar = process.env.ADA_TEST_ONLY_BAR;
+    try {
+      process.env.ADA_TEST_ONLY_FOO = 'preset';
+      delete process.env.ADA_TEST_ONLY_BAR;
+      expect(loadDotEnvIfPresent(envPath)).toBe(true);
+      expect(process.env.ADA_TEST_ONLY_FOO).toBe('preset');
+      expect(process.env.ADA_TEST_ONLY_BAR).toBe('world');
+    } finally {
+      if (prevFoo === undefined) delete process.env.ADA_TEST_ONLY_FOO;
+      else process.env.ADA_TEST_ONLY_FOO = prevFoo;
+      if (prevBar === undefined) delete process.env.ADA_TEST_ONLY_BAR;
+      else process.env.ADA_TEST_ONLY_BAR = prevBar;
+    }
+
+    const envExample = fs.readFileSync(path.resolve('.env.example'), 'utf8');
+    const loaderSrc = fs.readFileSync(path.resolve('app/config/loader.ts'), 'utf8');
+    const cliSrc = fs.readFileSync(path.resolve('app/cli.ts'), 'utf8');
+    const referenced = new Set<string>([
+      ...[...loaderSrc.matchAll(/\benv\.(ADA_[A-Z0-9_]+)\b/g)].map((m) => m[1]),
+      ...[...cliSrc.matchAll(/process\.env\.(ADA_[A-Z0-9_]+)\b/g)].map((m) => m[1]),
+    ]);
+    expect(referenced.size).toBeGreaterThanOrEqual(12);
+    for (const key of referenced) {
+      expect(envExample, `.env.example missing ${key}`).toMatch(new RegExp(`^${key}=`, 'm'));
+    }
   });
 });

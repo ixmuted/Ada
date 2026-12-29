@@ -137,6 +137,9 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
   if (env.ADA_BOT_EDITION) bot.edition = env.ADA_BOT_EDITION;
   if (env.ADA_BOT_VERSION) bot.version = env.ADA_BOT_VERSION;
   if (env.ADA_BOT_AUTH) bot.auth = env.ADA_BOT_AUTH;
+  if (env.ADA_BOT_BEDROCK_AUTH_PLATFORM) {
+    bot.bedrockAuthPlatform = env.ADA_BOT_BEDROCK_AUTH_PLATFORM;
+  }
 
   const integrations = merged.integrations as Record<string, unknown>;
   const discord = integrations.discord as Record<string, unknown>;
@@ -208,7 +211,9 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
 
   // Optional vault secret resolution for enc:<key> fields
   if (options.resolveVaultSecrets !== false) {
+    const hostRef = parsedConfig.bot.host;
     const refs = [
+      hostRef,
       parsedConfig.integrations.discord.statusWebhook,
       parsedConfig.integrations.discord.hmacSecret,
     ];
@@ -220,6 +225,10 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
         );
       }
       const vault = new SecretVault(parsedConfig.security.vaultPath, vaultKey);
+      if (hostRef.startsWith('enc:')) {
+        parsedConfig.bot.host = vault.resolveRef(hostRef);
+        encryptedHostConfigs.add(parsedConfig);
+      }
       parsedConfig.integrations.discord.statusWebhook = vault.resolveRef(
         parsedConfig.integrations.discord.statusWebhook,
       );
@@ -232,11 +241,16 @@ export function loadConfig(options: LoadConfigOptions = {}): AdaConfig {
   return parsedConfig;
 }
 
+const encryptedHostConfigs = new WeakSet<AdaConfig>();
+
 /**
  * Redact sensitive fields before printing configuration summaries.
  */
 export function redactConfig(config: AdaConfig): Record<string, unknown> {
   const clone = JSON.parse(JSON.stringify(config)) as AdaConfig;
+  if (encryptedHostConfigs.has(config) || clone.bot.host.startsWith('enc:')) {
+    clone.bot.host = '[REDACTED]';
+  }
   if (clone.integrations.discord.statusWebhook) clone.integrations.discord.statusWebhook = '[REDACTED]';
   if (clone.integrations.discord.hmacSecret) clone.integrations.discord.hmacSecret = '[REDACTED]';
   return clone as unknown as Record<string, unknown>;

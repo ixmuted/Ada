@@ -59,6 +59,10 @@ export class SistersOrchestrator {
   private emptyGapResumeTimer: NodeJS.Timeout | null = null;
   private replacementTimer: NodeJS.Timeout | null = null;
   private adaRetryTimer: NodeJS.Timeout | null = null;
+  private adaRetryAttempts = 0;
+  private readonly sisterRetryAttempts = new Map<string, number>();
+  private readonly sisterRecoveryTimers = new Map<string, NodeJS.Timeout>();
+  private readonly retryResetTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly options: SistersOrchestratorOptions) {
     const cfg = options.config;
@@ -195,8 +199,73 @@ export class SistersOrchestrator {
     return picked;
   }
 
+  private computeRetryDelayMs(attempt: number, category: string): number {
+    const lc = this.options.config.lifecycle;
+    const exponent = Math.min(Math.max(1, attempt), 6);
+    const exp = lc.reconnectBaseMs * Math.pow(2, exponent - 1);
+    const categoryFloor =
+      category === 'duplicate_login'
+        ? 60_000
+        : category === 'idle_timeout'
+          ? 90_000
+          : lc.reconnectMinMs;
+    const bounded = Math.max(categoryFloor, Math.min(exp, lc.reconnectMaxMs));
+    const jitterFactor = 1 + (this.rng() * 2 - 1) * lc.reconnectJitterRatio;
+    return Math.max(lc.reconnectMinMs, Math.round(bounded * jitterFactor));
+  }
+
+  private getDesiredSisterCountForScene(scene: PresenceScene): number {
+    switch (scene) {
+      case 'ada_plus_one':
+      case 'one_sister':
+        return Math.min(2, this.maxActiveSisters, 1);
+      case 'ada_plus_two':
+      case 'two_sisters':
+        return Math.min(2, this.maxActiveSisters, 2);
+      case 'ada_only':
+      case 'empty_gap':
+      default:
+        return 0;
+    }
+  }
+
+  private scheduleRetryReset(bot: BotInstance): void {
+    const key = bot.getName();
+    const prev = this.retryResetTimers.get(key);
+    if (prev) clearTimeout(prev);
+
+    const timer = setTimeout(() => {
+      this.retryResetTimers.delete(key);
+      if (!bot.isOnline()) return;
+      if (bot.profile.role === 'ada') {
+        this.adaRetryAttempts = 0;
+      } else {
+        this.sisterRetryAttempts.delete(key);
+      }
+    }, this.options.config.lifecycle.stableResetMs);
+    timer.unref?.();
+    this.retryResetTimers.set(key, timer);
+  }
+
+  private cancelBotRetryTimer(bot: BotInstance): void {
+    if (bot.profile.role === 'ada') {
+      if (this.adaRetryTimer) {
+        clearTimeout(this.adaRetryTimer);
+        this.adaRetryTimer = null;
+      }
+      return;
+    }
+    const timer = this.sisterRecoveryTimers.get(bot.getName());
+    if (timer) {
+      clearTimeout(timer);
+      this.sisterRecoveryTimers.delete(bot.getName());
+    }
+  }
+
   private bindBotEvents(bot: BotInstance): void {
     bot.events.on('online', (name) => {
+      this.cancelBotRetryTimer(bot);
+      this.scheduleRetryReset(bot);
       if (this.shuttingDown || this.inEmptyGap) return;
       const online = this.getActiveBots();
       if (online.length >= 2 && this.rng() < 0.7) {
@@ -204,7 +273,13 @@ export class SistersOrchestrator {
       }
     });
 
+    bot.events.on('whisper', (toBotName, fromUsername, message) => {
+      if (this.shuttingDown || this.inEmptyGap) return;
+      void this.privateChat.handleIncomingWhisper(toBotName, fromUsername, message);
+    });
+
     bot.events.on('moderationDisconnect', (name, category, reason) => {
+      this.cancelBotRetryTimer(bot);
       this.logger.warn(
         `[Sisters] ${name} disconnected due to moderation (${category}: ${reason}). No replacement will join.`,
       );
@@ -218,27 +293,100 @@ export class SistersOrchestrator {
     bot.events.on('unexpectedDisconnect', (name, category, reason) => {
       if (this.shuttingDown || this.inEmptyGap) return;
       this.logger.info(`[Sisters] ${name} dropped unexpectedly (${category}: ${reason}).`);
+      const lc = this.options.config.lifecycle;
+      const pendingReset = this.retryResetTimers.get(name);
+      if (pendingReset) {
+        clearTimeout(pendingReset);
+        this.retryResetTimers.delete(name);
+      }
 
       if (bot.profile.role === 'ada') {
         // Non-moderation unexpected Ada disconnect -> let a sister join as replacement!
         this.scheduleAdaReplacement(category);
-        // Also retry Ada later since Ada is intended to be 24/7
-        if (this.options.config.sisters.keepAda24x7 && !this.ada.isBlockedByModeration()) {
+        // Also autorejoin Ada with exponential backoff + jitter since Ada is intended to be 24/7
+        if (
+          this.options.config.sisters.keepAda24x7 &&
+          lc.autoReconnect &&
+          !this.ada.isBlockedByModeration()
+        ) {
+          this.adaRetryAttempts += 1;
+          if (lc.maxConsecutiveFailures > 0 && this.adaRetryAttempts > lc.maxConsecutiveFailures) {
+            this.logger.warn(
+              `[Sisters] Ada reached maxConsecutiveFailures (${lc.maxConsecutiveFailures}); pausing Ada auto-rejoin.`,
+            );
+            return;
+          }
           if (this.adaRetryTimer) clearTimeout(this.adaRetryTimer);
-          const delay = Math.max(15_000, this.options.config.lifecycle.reconnectBaseMs);
+          const delay = this.computeRetryDelayMs(this.adaRetryAttempts, category);
+          this.logger.info(
+            `[Sisters] Scheduling Ada auto-rejoin in ${(delay / 1000).toFixed(1)}s (attempt ${this.adaRetryAttempts}, category=${category}).`,
+          );
           this.adaRetryTimer = setTimeout(() => {
             this.adaRetryTimer = null;
-            if (!this.shuttingDown && !this.inEmptyGap && !this.ada.isConnectingOrOnline()) {
+            if (
+              !this.shuttingDown &&
+              !this.inEmptyGap &&
+              !this.ada.isConnectingOrOnline() &&
+              !this.ada.isBlockedByModeration()
+            ) {
               void this.ada.connect();
             }
           }, delay);
           this.adaRetryTimer.unref?.();
         }
-      } else if (this.getActiveBots().length === 0 && !this.ada.isConnectingOrOnline()) {
-        // Never leave the server completely empty outside the intentional 4–5s gap
-        this.scheduleAdaReplacement(category);
+      } else {
+        const attempts = (this.sisterRetryAttempts.get(name) ?? 0) + 1;
+        this.sisterRetryAttempts.set(name, attempts);
+        if (this.getActiveBots().length === 0 && !this.ada.isConnectingOrOnline()) {
+          // Never leave the server completely empty outside the intentional 4–5s gap
+          this.scheduleAdaReplacement(category);
+        } else if (lc.autoReconnect) {
+          this.scheduleSisterRecovery(bot, category, attempts);
+        }
       }
     });
+  }
+
+  private scheduleSisterRecovery(dropped: BotInstance, category: string, attempts: number): void {
+    if (this.shuttingDown || this.inEmptyGap) return;
+    const desiredSisters = this.getDesiredSisterCountForScene(this.currentScene);
+    if (this.getActiveOrConnectingSisters().length >= desiredSisters) return;
+
+    const name = dropped.getName();
+    this.cancelBotRetryTimer(dropped);
+
+    const lc = this.options.config.lifecycle;
+    const canRetrySame =
+      !dropped.isBlockedByModeration() &&
+      (lc.maxConsecutiveFailures === 0 || attempts <= lc.maxConsecutiveFailures);
+    const delay = this.computeRetryDelayMs(attempts, category);
+
+    this.logger.info(
+      `[Sisters] Scheduling sister recovery for ${name} in ${(delay / 1000).toFixed(1)}s (attempt ${attempts}, retrySame=${canRetrySame}).`,
+    );
+    const timer = setTimeout(() => {
+      this.sisterRecoveryTimers.delete(name);
+      if (this.shuttingDown || this.inEmptyGap) return;
+      const target = this.getDesiredSisterCountForScene(this.currentScene);
+      if (this.getActiveOrConnectingSisters().length >= Math.min(this.maxActiveSisters, target)) return;
+
+      if (canRetrySame && !dropped.isConnectingOrOnline() && !dropped.isBlockedByModeration()) {
+        this.recordAudit('sister_autorejoin', name, { attempt: attempts, reason: category });
+        void dropped.connect();
+        return;
+      }
+
+      const [replacement] = this.pickWeightedSisters(this.getAvailableSisters(), 1);
+      if (replacement) {
+        this.recordAudit('sister_replacement', replacement.getName(), {
+          replaced: name,
+          reason: category,
+        });
+        void replacement.connect();
+      }
+    }, delay);
+    timer.unref?.();
+    this.sisterRecoveryTimers.set(name, timer);
   }
 
   private scheduleAdaReplacement(category: string): void {
@@ -385,7 +533,7 @@ export class SistersOrchestrator {
       if (this.shuttingDown) return;
       const remainingOnline = this.getActiveBots().filter((b) => b.getName() !== bot.getName()).length;
       if (remainingOnline >= 1 && this.rng() < 0.65) {
-        void this.privateChat.triggerContextual(bot.getName(), ['brb_leave'], false);
+        void this.privateChat.triggerFarewellFromLeavingBot(bot.getName());
       }
       await bot.leaveVoluntarily(`scene_${scene}`, {
         forceUnfreeze:
@@ -520,6 +668,14 @@ export class SistersOrchestrator {
     ]) {
       if (timer) clearTimeout(timer);
     }
+    for (const timer of this.sisterRecoveryTimers.values()) {
+      clearTimeout(timer);
+    }
+    for (const timer of this.retryResetTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.sisterRecoveryTimers.clear();
+    this.retryResetTimers.clear();
     this.sceneTimer = null;
     this.emptyGapScheduleTimer = null;
     this.emptyGapResumeTimer = null;

@@ -7,15 +7,28 @@ const SECRET_PATTERNS = [
   /https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/[^\s"']+/gi,
   /mongodb(?:\+srv)?:\/\/[^\s"']+/gi,
   /Bearer\s+[A-Za-z0-9._-]+/gi,
+  /\bv1:(?:raw:|[A-Za-z0-9+/=_-]{12,}:)[A-Za-z0-9+/=_-]{12,}:[A-Za-z0-9+/=_-]{12,}:[A-Za-z0-9+/=_-]+/g,
+  /("(?:access_?token|refresh_?token|id_?token|xsts_?token|client_?secret|password|msa_?token|uhs)"\s*:\s*")[^"]+(")/gi,
+  /(\b(?:access_?token|refresh_?token|client_?secret|password|ADA_VAULT_KEY)\s*[=:]\s*["']?)[^\s"',;]+/gi,
 ];
 
 /**
- * Scrub likely tokens, webhook URLs, and connection strings from log messages.
+ * Scrub likely tokens, webhook URLs, encrypted envelopes, and connection strings from log messages.
+ * Intentionally leaves Microsoft device-code `user_code` values untouched so login works interactively.
  */
 export function redactSecrets(input: string): string {
   let out = input;
   for (const pattern of SECRET_PATTERNS) {
-    out = out.replace(pattern, '[REDACTED]');
+    out = out.replace(pattern, (...args: unknown[]) => {
+      // Preserve key/field prefix & closing quote for capture-group patterns
+      if (args.length >= 4 && typeof args[1] === 'string' && typeof args[2] === 'string') {
+        return `${args[1]}[REDACTED]${args[2]}`;
+      }
+      if (args.length >= 3 && typeof args[1] === 'string') {
+        return `${args[1]}[REDACTED]`;
+      }
+      return '[REDACTED]';
+    });
   }
   return out;
 }

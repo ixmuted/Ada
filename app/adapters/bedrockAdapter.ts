@@ -152,7 +152,12 @@ export class BedrockAdapter implements PlatformAdapter {
     const { bot: botCfg } = this.config;
 
     if (this.authMode === 'microsoft') {
-      fs.mkdirSync(this.authCacheDir, { recursive: true });
+      fs.mkdirSync(this.authCacheDir, { recursive: true, mode: 0o700 });
+      try {
+        fs.chmodSync(this.authCacheDir, 0o700);
+      } catch {
+        // Ignore on filesystems that do not support POSIX mode bits
+      }
     }
 
     let bedrockModule: typeof import('bedrock-protocol');

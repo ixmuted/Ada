@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +9,40 @@ import { createLogger } from './core/logger.js';
 import { AdaApplication } from './index.js';
 import { decryptAesGcm, encryptAesGcm } from './security/aes.js';
 import { AuditChain } from './security/audit.js';
+import { sha256 } from './security/hash.js';
 import { generateRsaKeyPair, getPublicKeyFingerprint, saveRsaKeyPair, signRsaPss, verifyRsaPss } from './security/rsa.js';
 import { SecretVault } from './security/vault.js';
 import { getPhraseStats, SistersOrchestrator } from './sisters/index.js';
 import type { Logger } from 'winston';
+
+/**
+ * Zero-dependency `.env` loader invoked by the CLI so `ada`, `npm run dev`,
+ * and `docker` behave consistently without overwriting already-exported variables.
+ */
+export function loadDotEnvIfPresent(envPath = path.resolve('.env')): boolean {
+  if (!fs.existsSync(envPath)) return false;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    if (Object.prototype.hasOwnProperty.call(process.env, key) && process.env[key] !== undefined) {
+      continue;
+    }
+    let val = line.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+    ) {
+      val = val.slice(1, -1);
+    }
+    process.env[key] = val;
+  }
+  return true;
+}
 
 function getFlag(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
@@ -110,7 +141,7 @@ function printHelp(): void {
   console.log('');
   console.log('Commands:');
   console.log('  start [-c path]              Start Ada (and Sisters if enabled) with SIGTERM/SIGINT unfreeze');
-  console.log('  init [-o path] [--force]     Copy config.example.yaml to config/config.yaml');
+  console.log('  init [-o dir]                Confirm the ready-to-edit modular config/ YAML directory');
   console.log('  validate [-c path]           Validate YAML configuration and show redacted summary');
   console.log('  catalog                      List all 124 physics-only choreography actions');
   console.log('  sisters [-c path]            Display configured Sisters roster, seed, and PM rules');
@@ -127,6 +158,7 @@ function printHelp(): void {
 }
 
 async function main(): Promise<void> {
+  loadDotEnvIfPresent();
   const args = process.argv.slice(2);
   const cmd = args[0] ?? 'help';
   const configPath = getFlag(args, '-c') ?? getFlag(args, '--config');
@@ -307,27 +339,52 @@ async function main(): Promise<void> {
       const config = loadConfig({ configPath, resolveVaultSecrets: false });
       const summary = getCatalogSummary();
       const phraseStats = getPhraseStats();
+      const hasEnvFile = fs.existsSync(path.resolve('.env'));
+      const hasVaultKey = Boolean(process.env.ADA_VAULT_KEY);
       const hasPriv = fs.existsSync(config.security.rsaPrivateKeyPath);
       const hasPub = fs.existsSync(config.security.rsaPublicKeyPath);
       const hasVault = fs.existsSync(config.security.vaultPath);
+      const hasAuthCache = fs.existsSync(config.bot.authCacheDir);
       const auditResult = new AuditChain(config.security.auditLogPath).verify();
 
+      const checkPerms = (p: string): string => {
+        if (process.platform === 'win32') return 'present';
+        const mode = fs.statSync(p).mode & 0o777;
+        const octal = mode.toString(8).padStart(3, '0');
+        return (mode & 0o077) === 0 ? `present (mode ${octal} OK)` : `present (WARNING: mode ${octal}, recommend 0600/0700)`;
+      };
+
+      // Live in-memory cryptographic self-test (no secrets written to disk)
+      const probeKey = crypto.randomBytes(32).toString('base64');
+      const probePayload = `ada-self-test-${crypto.randomBytes(6).toString('hex')}`;
+      const roundTripOk = decryptAesGcm(encryptAesGcm(probePayload, probeKey), probeKey) === probePayload;
+      const hashOk = sha256('ada').length === 64;
+      const targetDisplay = config.bot.host.startsWith('enc:') ? '[vault-encrypted]' : `${config.bot.host}:${config.bot.port}`;
+
       console.log(`Node.js:          ${process.version}`);
+      console.log(`.env file:        ${hasEnvFile ? 'present (auto-loaded)' : 'not present (optional; copy .env.example)'}`);
+      console.log(`ADA_VAULT_KEY:    ${hasVaultKey ? 'set' : 'unset'}`);
       console.log(`Edition:          ${config.bot.edition} (${config.bot.version})`);
       console.log(`Auth mode:        ${config.bot.auth}${config.bot.edition === 'bedrock' ? ` (platform=${config.bot.bedrockAuthPlatform})` : ''}`);
-      console.log(`Target:           ${config.bot.host}:${config.bot.port}`);
+      console.log(`Auth cache dir:   ${hasAuthCache ? checkPerms(config.bot.authCacheDir) : 'not created yet (will use 0700)'}`);
+      console.log(`Target:           ${targetDisplay}`);
+      console.log(`Auto-rejoin:      ${config.lifecycle.autoReconnect} (base=${config.lifecycle.reconnectBaseMs}ms, max=${config.lifecycle.reconnectMaxMs}ms, maxFailures=${config.lifecycle.maxConsecutiveFailures})`);
       console.log(`Spectator-only:   ${config.bot.spectatorOnly}`);
       console.log(`Sisters mode:     ${config.sisters.enabled ? `enabled (${config.sisters.roster.map((r) => r.name).join(', ')})` : 'disabled'}`);
       console.log(`Pathfinding:      ${config.world.pathfinding.enabled ? 'enabled (3D A* + mineflayer-pathfinder)' : 'disabled'}`);
       console.log(`Pre-leave unfreeze: ${config.world.tickFreeze.unfreezeBeforeDisconnect} (force=${config.world.tickFreeze.forceUnfreezeBeforeDisconnect})`);
       console.log(`Choreography:     ${summary.total} actions (${summary.spectatorReady} spectator-ready)`);
       console.log(`Player phrases:   ${phraseStats.total} natural PM phrases`);
-      console.log(`RSA private key:  ${hasPriv ? 'present' : 'missing (run: ada keygen)'}`);
+      console.log(`Crypto self-test: ${roundTripOk && hashOk ? 'PASS (AES-256-GCM + SHA-256)' : 'FAIL'}`);
+      console.log(`RSA private key:  ${hasPriv ? checkPerms(config.security.rsaPrivateKeyPath) : 'missing (run: ada keygen)'}`);
       console.log(
         `RSA public key:   ${hasPub ? `present (${getPublicKeyFingerprint(fs.readFileSync(config.security.rsaPublicKeyPath, 'utf8')).slice(0, 16)}...)` : 'missing'}`,
       );
-      console.log(`AES vault:        ${hasVault ? 'present' : 'not initialized yet'}`);
+      console.log(`AES vault:        ${hasVault ? checkPerms(config.security.vaultPath) : 'not initialized yet'}`);
       console.log(`Audit ledger:     ${auditResult.valid ? `valid (${auditResult.totalEntries} entries)` : `BROKEN (${auditResult.reason})`}`);
+      if (!roundTripOk || !hashOk || !auditResult.valid) {
+        process.exitCode = 1;
+      }
       return;
     }
 

@@ -30,7 +30,7 @@ Ada is built for **private, authorized Minecraft servers** (Vanilla, Paper, Fabr
   - Coordinates **Ada** (24/7 primary with occasional organic breaks) alongside **Eve**, **Natasha**, **Clara**, and **Alga** — each with distinct category weights, Markov energy transition matrices, tempos, formation biases, and altitudes.
   - Enforces a hard cap of **at most 2 active sister bots**, varied seeded scenes (`ada_only`, `ada_plus_one`, `ada_plus_two`, `one_sister`, `two_sisters`), and always keeps at least one bot online except rare **4–5 second** all-bots-leave gaps (with `/tick unfreeze` before leaving).
   - Replaces Ada with a sister on **non-moderation** unexpected disconnects, while suppressing replacement on bans, whitelists, auth failures, or operator/moderator kicks.
-  - Spatial variety (`together`, `apart`, `rendezvous`) and **private-message-only** banter (`/msg`, `/tell`, `/w`) using **244** common player phrases + **80 unique personality phrases each** for Ada, Eve, Natasha, Clara, and Alga (**644 total**) plus unscripted random words via **`random-words`**.
+  - Spatial variety (`together`, `apart`, `rendezvous`) and **private-message-only** banter (`/msg`, `/tell`, `/w`) using **244** common player phrases + **80 unique personality phrases each** for Ada, Eve, Natasha, Clara, and Alga (**644 total**) plus unscripted random words via **`random-words`**, with **intent detection** (e.g., farewells, greetings, questions, lag, weather, meetup), **seeded conversation topics** (2–4 turns), **probabilistic human-like replies** (never 100%), echo suppression, and anti-loop cooldowns.
 - **Zero-False-Positive Health & Error Handling (`app/core/health.ts`)**
   - Refuses to claim a bot is working just because `isConnected()` is `true` — verifies live 20 Hz physics ticks, server packet activity, finite coordinates, game mode match, recent errors, and per-operation circuit breakers (`whisper`, `tick`, `navigation`).
 - **Real Pathfinding & Seeded Organic Flight**
@@ -51,6 +51,7 @@ npm run build
 
 # 1. Edit the ready-to-use modular YAML files directly under config/
 #    (config/bot.yaml, config/sisters.yaml, config/world.yaml, etc.)
+#    Optionally copy .env.example -> .env for environment overrides (auto-loaded)
 
 # 2. Validate configuration
 node dist/cli.js validate
@@ -82,7 +83,7 @@ node dist/cli.js start
 | `ada encrypt <text>` / `decrypt <env>` | Encrypt or decrypt standalone AES-256-GCM envelopes |
 | `ada sign <file>` / `verify <file> <sig>` | Sign or verify files with RSA-PSS SHA-256 |
 | `ada verify-audit [-c path]` | Verify SHA-256 hash-chained audit ledger integrity |
-| `ada doctor [-c path]` | Check Node version, config, Sisters, pathfinding, keys, vault, and audit chain |
+| `ada doctor [-c path]` | Check Node version, `.env`, config, Sisters, pathfinding, crypto self-test, file permissions, keys, vault, and audit chain |
 
 ---
 
@@ -90,8 +91,8 @@ node dist/cli.js start
 
 Ready-to-edit modular YAML files live directly in `config/` (no `.example.yaml` copy step needed):
 - [config/config.yaml](config/config.yaml) — Root manifest loading all parts via `includes:`
-- [config/bot.yaml](config/bot.yaml) — Server host/port, edition, auth, Bedrock mobile platform
-- [config/lifecycle.yaml](config/lifecycle.yaml) — Reconnect backoff, watchdog, optional UTC schedule
+- [config/bot.yaml](config/bot.yaml) — Server host/port (`enc:<key>` supported), edition, auth, Bedrock mobile platform
+- [config/lifecycle.yaml](config/lifecycle.yaml) — Autorejoin exponential backoff + jitter, watchdog, optional UTC schedule
 - [config/world.yaml](config/world.yaml) — `/tick freeze`/`unfreeze`, pathfinding, geofence, waypoints
 - [config/choreography.yaml](config/choreography.yaml) — Flight tuning, mouse sensitivity GCD, pitch bounds
 - [config/sisters.yaml](config/sisters.yaml) — Ada + Eve, Natasha, Clara, Alga roster, seed, empty gap, private chat
@@ -99,11 +100,11 @@ Ready-to-edit modular YAML files live directly in `config/` (no `.example.yaml` 
 - [config/integrations.yaml](config/integrations.yaml) — Optional Discord webhook (`enc:<key>`)
 - [config/logging.yaml](config/logging.yaml) — Log level, file, console formatting
 
-Private local overrides can be stored in `config/*.local.yaml` or `.env` (both git-ignored).
+Private local overrides can be stored in `config/*.local.yaml` or `.env` (both git-ignored; copy from [.env.example](.env.example)).
 
 ### Using Official Microsoft Authentication
 
-Set `auth: "microsoft"` in `config/config.yaml`. On first run, Ada logs a Microsoft/Xbox device-code URL & code in your terminal via `prismarine-auth` and caches the token under `bot.authCacheDir` (git-ignored).
+Set `auth: "microsoft"` in `config/bot.yaml` (or `ADA_BOT_AUTH=microsoft` in `.env`). On first run, Ada logs a Microsoft/Xbox device-code URL & code in your terminal via `prismarine-auth` and caches tokens under `bot.authCacheDir` (mode `0700`, git-ignored). See [docs/BEDROCK_AND_AUTH.md](docs/BEDROCK_AND_AUTH.md) for Java (`26.1` max via `mineflayer@4.39.1` vs Dec 2026 official `26.4.1`), Bedrock (`1.26.70` max via `bedrock-protocol@3.59.0` vs official `26.71`), mobile platform Title IDs, and the upstream `prismarine-auth` #182 note.
 
 ### Using Encrypted Vault References
 

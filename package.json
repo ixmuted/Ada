@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx app/cli.ts start",
-    "start": "node dist/cli.js start",
+    "start": "node --env-file-if-exists=.env dist/cli.js start",
     "cli": "tsx app/cli.ts",
     "test": "vitest run",
     "test:watch": "vitest"
