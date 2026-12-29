@@ -1,6 +1,6 @@
 # Bedrock Mobile Accounts & Microsoft Authentication Research
 
-Verified directly against installed `prismarine-auth@3.1.1`, `bedrock-protocol@3.59.0`, `mineflayer@4.39.1`, and `minecraft-data@3.120.0` alongside official Microsoft / Minecraft account rules.
+Verified directly against installed `prismarine-auth@3.1.1`, `bedrock-protocol@3.62.0`, `mineflayer@4.39.1`, and `minecraft-data@3.120.0` alongside official Microsoft / Minecraft account rules.
 
 ## 1. Can Bedrock Mobile Accounts Be Used?
 
@@ -64,11 +64,11 @@ Mojang transitioned Minecraft to year-based versioning (`26.x`) in 2026:
 | Edition | Latest Official Release (Dec 2026) | Latest Version Supported by Installed Packages | Package Pin |
 |---|---|---|---|
 | **Java Edition** | `26.4` (Dec 8, 2026) / `26.4.1` (Dec 17, 2026) | `1.21.11` & **`26.1`** (requires **ViaVersion + ViaBackwards** for `26.4`/`26.4.1`) | `mineflayer@4.39.1`, `minecraft-protocol@1.68.0`, `minecraft-data@3.120.0` |
-| **Bedrock Edition** | `26.70` (Dec 8, 2026) / `26.71` (Dec 15, 2026) | **`1.26.70`** in `minecraft-data` (`bedrock-protocol` `CURRENT_VERSION` is `1.26.45`; `1.26.71` not yet in `minecraft-data@3.120.0`) | `bedrock-protocol@3.59.0`, `minecraft-data@3.120.0` |
+| **Bedrock Edition** | `26.70` (Dec 8, 2026) / `26.71` (Dec 15, 2026) | **`1.26.70`** (`bedrock-protocol` `CURRENT_VERSION` is `1.26.70`; `1.26.71` not yet in `minecraft-data@3.120.0`) | `bedrock-protocol@3.62.0`, `minecraft-data@3.120.0` |
 
 ### Runtime & Dependency Pins
 - **Node.js `26` Active LTS (`26.15.1` 'Lithium', Dec 17, 2026):** `Dockerfile`, CI, `engines`, and `@types/node@^26.6.12` target Node.js 26 LTS (which also fixes **CVE-2026-143945** in `JSON.parse`). Pull fresh `node:26-alpine` images when building Docker containers.
-- **`bedrock-protocol@3.59.0` (not `3.62.0`):** `bedrock-protocol@3.62.0` introduced an unpublished Git dependency (`"prismarine-xbox-services": "github:PrismarineJS/prismarine-xbox-services#052a9676f514c5470a723651b1dbb1adcf238944"`), which npm 12 rejects under default policy (`EALLOWGIT`). Staying on `3.59.0` preserves pure-registry, reproducible installs via `npm ci`.
+- **`bedrock-protocol@3.62.0`:** Latest published npm release with native `1.26.70` support (`CURRENT_VERSION = '1.26.70'`). Because upstream references `"prismarine-xbox-services": "github:PrismarineJS/prismarine-xbox-services#052a9676f514c5470a723651b1dbb1adcf238944"`, `package.json` uses an `overrides` entry pointing to the immutable GitHub HTTPS tarball (`codeload.github.com`) with `sha512` lockfile integrity so `npm ci` works cleanly on npm 11/12 and Alpine Docker without Git or SSH.
 - **`mineflayer-pathfinder@2.4.5`:** Latest published npm release.
 - **`prismarine-auth@3.1.1`:** Latest published npm release implementing real OAuth2 device-code → Xbox Live → XSTS → Minecraft Java / Bedrock + PlayFab flows.
 
