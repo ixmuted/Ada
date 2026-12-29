@@ -1,0 +1,121 @@
+# ───────────────────────────────────────────────────────────────────────────
+# Ada — Configuration Template (Lean CLI Edition — Zero DB / Zero Web Server)
+# Copy to config/config.yaml (git-ignored) and customize for your authorized server.
+# Sensitive values support environment variables or vault references: enc:<key>
+# ───────────────────────────────────────────────────────────────────────────
+
+bot:
+  name: "Ada"
+  edition: "java" # "java" | "bedrock"
+  host: "127.0.0.1" # Authorized server hostname (Java SRV DNS resolved natively by Mineflayer)
+  port: 25565 # 25565 (Java) or 19132 (Bedrock)
+  username: "AdaSpectator"
+  # "auto" lets PrismarineJS auto-detect (Java 1.8 - 26.1), or pin e.g. "1.21.11" / "26.1"
+  version: "auto"
+  # "offline" for private LAN/dev servers, "microsoft" for official MSA/Xbox Live auth
+  auth: "offline"
+  authCacheDir: "./data/auth-cache"
+  # Bedrock RakNet transport: "jsp-raknet" (pure JS, no compiler needed) | "raknet-native"
+  raknetBackend: "jsp-raknet"
+  # Enforce spectator-only movement profile (never uses /tp or direct position mutations)
+  spectatorOnly: true
+  # If Ada has OP permissions and spawns in another mode, optionally send /gamemode spectator
+  requestSpectatorOnJoin: false
+  # Java resource pack handling: "decline" | "prompt" | "accept" (avoids 1.21 UUID bug)
+  resourcePackPolicy: "decline"
+  viewDistance: "normal" # "tiny" | "short" | "normal" | "far" | number (2-32)
+
+lifecycle:
+  autoReconnect: true
+  reconnectBaseMs: 30000
+  reconnectMinMs: 20000
+  reconnectMaxMs: 300000
+  reconnectJitterRatio: 0.25
+  spawnWatchdogMs: 60000
+  stableResetMs: 120000
+  maxConsecutiveFailures: 0 # 0 = unlimited retries with capped exponential backoff
+  # Optional scheduled sign-in / sign-out windows (UTC 24h HH:MM)
+  schedule:
+    enabled: false
+    activeStartUtc: "08:00"
+    activeEndUtc: "23:00"
+    # Optional periodic graceful rest breaks (minutes; 0 = disabled)
+    sessionMaxMinutes: 0
+    restBreakMinutes: 5
+
+world:
+  # Native Minecraft 1.20.3+ Java /tick freeze automation (requires server OP permission level 3)
+  tickFreeze:
+    enabled: true
+    freezeWhenAlone: true
+    unfreezeOnJoin: true
+    unfreezeBeforeDisconnect: true
+    freezeDelayMs: 3000
+    permissionCheck: true
+    queryIntervalMs: 60000
+  # Soft 3D geofence box centered around spawn (or custom anchor). Steers gently — never /tp!
+  geofence:
+    enabled: true
+    radiusXZ: 48
+    minY: -16 # Relative to spawn Y
+    maxY: 48  # Relative to spawn Y
+    anchor: null # Optional: { x: 0, y: 80, z: 0 }
+  waypoints:
+    - name: "spawn-overlook"
+      x: 0
+      y: 80
+      z: 0
+      note: "Replace with scenic coordinates on your server"
+
+choreography:
+  enabled: true
+  # Movement strictly uses real control states, velocity integration & smooth look curves
+  minIntervalMs: 1200
+  maxIntervalMs: 6500
+  # Mouse sensitivity quantization (Minecraft vanilla default 0.50 => 0.15 deg GCD step)
+  mouseSensitivity: 0.5
+  maxTurnDegPerTick: 9
+  pitchMinDeg: -80
+  pitchMaxDeg: 80
+  # Enabled categories (11 spectator-safe + optional "surface" for non-spectator modes)
+  enabledCategories:
+    - "aerial"
+    - "orbital"
+    - "gaze"
+    - "waypoint"
+    - "environment"
+    - "social"
+    - "calm"
+    - "imperfection"
+    - "cinematic"
+    - "sequence"
+    - "utility"
+  # Prevents repeating the same action inside the last N selections
+  repeatCooldownCount: 10
+  playerScanRadius: 48
+  # Markov phase transitions: active -> cruise -> observe -> rest
+  adaptiveEnergy: true
+  # Optional deterministic PRNG seed for reproducible tests (null = CSPRNG)
+  seed: null
+
+security:
+  vaultPath: "./data/vault.enc"
+  rsaPrivateKeyPath: "./keys/ada_rsa_private.pem"
+  rsaPublicKeyPath: "./keys/ada_rsa_public.pem"
+  rsaKeyBits: 2048
+  auditLogPath: "./logs/audit.jsonl"
+  auditEnabled: true
+
+integrations:
+  # Optional stateless Discord status alerts (no database, no chat archival)
+  discord:
+    enabled: false
+    statusWebhook: ""  # Example: enc:discord_status_webhook
+    hmacSecret: ""     # Optional X-Ada-Signature-256 secret (enc:discord_hmac_secret)
+    minIntervalMs: 1500
+    maxRetries: 2
+
+logging:
+  level: "info" # "debug" | "info" | "warn" | "error"
+  file: "./logs/ada.log"
+  prettyConsole: true

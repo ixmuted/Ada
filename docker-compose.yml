@@ -1,0 +1,17 @@
+services:
+  ada:
+    build: .
+    container_name: ada-mc-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./config/config.yaml:/app/config/config.yaml:ro
+      - ./data:/app/data
+      - ./keys:/app/keys
+      - ./logs:/app/logs
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp

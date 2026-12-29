@@ -1,0 +1,31 @@
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets, keys, vault, and local runtime state
+.env
+.env.*
+!.env.example
+config/config.yaml
+config.yaml
+config.json
+data/
+keys/
+logs/
+*.pem
+*.key
+*.enc
+*.sqlite
+*.db
+auth-cache/
+.prismarine/
+
+# Uploaded / personal screenshots & OS clutter
+*.png
+!docs/**/*.png
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
