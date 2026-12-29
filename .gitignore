@@ -9,8 +9,8 @@ coverage/
 .env.*
 !.env.example
 config/*.local.yaml
-config.yaml
-config.json
+/config.yaml
+/config.json
 data/
 keys/
 logs/

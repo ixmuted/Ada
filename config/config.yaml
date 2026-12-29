@@ -1,0 +1,25 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Ada — Root Configuration Manifest
+# Edit the modular files under config/ directly after cloning:
+#   • config/bot.yaml          Connection, edition, auth, Bedrock mobile platform
+#   • config/lifecycle.yaml    Reconnect backoff, watchdog, UTC schedule
+#   • config/world.yaml        /tick freeze/unfreeze, pathfinding, geofence, waypoints
+#   • config/choreography.yaml Spectator flight tuning, mouse GCD, camera bounds
+#   • config/sisters.yaml      Ada + Eve, Natasha, Clara, Alga, seeds, weights, PMs
+#   • config/security.yaml     AES-256-GCM vault, RSA keys, audit chain
+#   • config/integrations.yaml Optional Discord status webhooks
+#   • config/logging.yaml      Log level, file rotation, console format
+#
+# Values placed below override the modular files if desired.
+# Sensitive values support env vars or vault refs: enc:<key>
+# ─────────────────────────────────────────────────────────────────────────────
+
+includes:
+  - "./bot.yaml"
+  - "./lifecycle.yaml"
+  - "./world.yaml"
+  - "./choreography.yaml"
+  - "./sisters.yaml"
+  - "./security.yaml"
+  - "./integrations.yaml"
+  - "./logging.yaml"
