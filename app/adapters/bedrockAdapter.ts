@@ -85,7 +85,7 @@ function formatBedrockTarget(username: string): string | null {
 }
 
 /**
- * Bedrock Edition adapter backed by `bedrock-protocol` 3.59.0.
+ * Bedrock Edition adapter backed by `bedrock-protocol` 3.62.0.
  *
  * Uses pure-JS `jsp-raknet` by default (zero native C++/Rust build requirement),
  * supports official Xbox/MSA device-code auth for Android, iOS, PlayStation, and
