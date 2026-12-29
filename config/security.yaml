@@ -1,0 +1,8 @@
+# Cryptographic Security Settings (AES-256-GCM vault, RSA-OAEP/PSS, SHA-256 audit chain)
+security:
+  vaultPath: "./data/vault.enc"
+  rsaPrivateKeyPath: "./keys/ada_rsa_private.pem"
+  rsaPublicKeyPath: "./keys/ada_rsa_public.pem"
+  rsaKeyBits: 2048
+  auditLogPath: "./logs/audit.jsonl"
+  auditEnabled: true

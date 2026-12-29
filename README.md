@@ -26,6 +26,18 @@ Ada is built for **private, authorized Minecraft servers** (Vanilla, Paper, Fabr
   - Epoch-gated state machine preventing duplicate reconnect loops when `error` + `end` both fire.
   - Exponential backoff + jitter, spawn watchdog, terminal kick detection (banned/whitelist/version mismatch), and optional **UTC active schedule windows & periodic rest breaks**.
   - Permission-aware Java `1.20.3+` **`/tick freeze` / `/tick unfreeze` / `/tick query`** controller that always unfreezes **before** disconnecting.
+- **Sisters Multi-Bot System (`app/sisters/`)**
+  - Coordinates **Ada** (24/7 primary with occasional organic breaks) alongside **Eve**, **Natasha**, **Clara**, and **Alga** — each with distinct category weights, Markov energy transition matrices, tempos, formation biases, and altitudes.
+  - Enforces a hard cap of **at most 2 active sister bots**, varied seeded scenes (`ada_only`, `ada_plus_one`, `ada_plus_two`, `one_sister`, `two_sisters`), and always keeps at least one bot online except rare **4–5 second** all-bots-leave gaps (with `/tick unfreeze` before leaving).
+  - Replaces Ada with a sister on **non-moderation** unexpected disconnects, while suppressing replacement on bans, whitelists, auth failures, or operator/moderator kicks.
+  - Spatial variety (`together`, `apart`, `rendezvous`) and **private-message-only** banter (`/msg`, `/tell`, `/w`) using **244** common player phrases + **80 unique personality phrases each** for Ada, Eve, Natasha, Clara, and Alga (**644 total**) plus unscripted random words via **`random-words`**.
+- **Zero-False-Positive Health & Error Handling (`app/core/health.ts`)**
+  - Refuses to claim a bot is working just because `isConnected()` is `true` — verifies live 20 Hz physics ticks, server packet activity, finite coordinates, game mode match, recent errors, and per-operation circuit breakers (`whisper`, `tick`, `navigation`).
+- **Real Pathfinding & Seeded Organic Flight**
+  - Uses **`mineflayer-pathfinder` `2.4.5`** (no digging, no towering) in survival/creative/adventure modes on Java Edition.
+  - Uses a **3D Voxel A* flight pathfinder** (`app/world/pathfinder.ts`) with open-air cost preference, 3D corner guards, and line-of-sight smoothing in Spectator mode, plus continuous seeded harmonic movement (zero rigid step loops).
+- **Hardened Shutdown & `/tick unfreeze`**
+  - Handles `SIGINT`, `SIGTERM`, `SIGHUP`, and `SIGQUIT` with duplicate-signal guard, deadline timeout, logger flush, and pre-disconnect `/tick unfreeze` (even if local frozen tracking drifted out of sync).
 - **Zero Bloat**
   - No MongoDB, no SQLite, no chat history archival, no Express/Socket.IO web server. Just a crisp TypeScript CLI with optional stateless Discord status webhooks.
 
@@ -37,8 +49,8 @@ Ada is built for **private, authorized Minecraft servers** (Vanilla, Paper, Fabr
 npm install
 npm run build
 
-# 1. Initialize config.yaml (git-ignored)
-node dist/cli.js init
+# 1. Edit the ready-to-use modular YAML files directly under config/
+#    (config/bot.yaml, config/sisters.yaml, config/world.yaml, etc.)
 
 # 2. Validate configuration
 node dist/cli.js validate
@@ -50,7 +62,7 @@ node dist/cli.js keygen --bits 2048
 export ADA_VAULT_KEY="$(openssl rand -base64 32)"
 node dist/cli.js vault set discord_status_webhook "https://discord.com/api/webhooks/..."
 
-# 5. Inspect environment & run Ada
+# 5. Inspect environment & run Ada + Sisters
 node dist/cli.js doctor
 node dist/cli.js start
 ```
@@ -59,22 +71,35 @@ node dist/cli.js start
 
 | Command | Description |
 |---|---|
-| `ada start [-c path]` | Start Ada with graceful `SIGINT`/`SIGTERM` shutdown & pre-disconnect `/tick unfreeze` |
-| `ada init [-o path] [--force]` | Copy `config/config.example.yaml` to `config/config.yaml` |
-| `ada validate [-c path]` | Validate YAML + env overrides with Zod 4 and print redacted summary |
+| `ada start [-c path]` | Start Ada (and Sisters if enabled) with graceful `SIGINT`/`SIGTERM`/`SIGHUP`/`SIGQUIT` shutdown & pre-disconnect `/tick unfreeze` |
+| `ada init [-o dir]` | Confirm the ready-to-edit modular `config/` directory |
+| `ada validate [-c path]` | Validate modular YAML + env overrides with Zod 4 and print redacted summary |
 | `ada catalog` | List all 124 choreography actions grouped across 12 categories |
+| `ada sisters [-c path]` | Print Sisters roster, seed, presence rules, and private-chat settings |
+| `ada phrases` | Show counts for the 244 common + 5×80 personal phrases + `random-words` generator |
 | `ada keygen [-c path] [--bits N]` | Generate RSA-2048/3072/4096 keypair (`0600` private key) |
 | `ada vault <set\|get\|list\|delete>` | Manage AES-256-GCM encrypted secrets vault (`ADA_VAULT_KEY`) |
 | `ada encrypt <text>` / `decrypt <env>` | Encrypt or decrypt standalone AES-256-GCM envelopes |
 | `ada sign <file>` / `verify <file> <sig>` | Sign or verify files with RSA-PSS SHA-256 |
 | `ada verify-audit [-c path]` | Verify SHA-256 hash-chained audit ledger integrity |
-| `ada doctor [-c path]` | Check Node version, config, keys, vault, and audit chain |
+| `ada doctor [-c path]` | Check Node version, config, Sisters, pathfinding, keys, vault, and audit chain |
 
 ---
 
 ## Configuration
 
-All settings live in `config/config.yaml` (copied from [config/config.example.yaml](config/config.example.yaml)) with Zod 4 validation and optional environment overrides (see [.env.example](.env.example)).
+Ready-to-edit modular YAML files live directly in `config/` (no `.example.yaml` copy step needed):
+- [config/config.yaml](config/config.yaml) — Root manifest loading all parts via `includes:`
+- [config/bot.yaml](config/bot.yaml) — Server host/port, edition, auth, Bedrock mobile platform
+- [config/lifecycle.yaml](config/lifecycle.yaml) — Reconnect backoff, watchdog, optional UTC schedule
+- [config/world.yaml](config/world.yaml) — `/tick freeze`/`unfreeze`, pathfinding, geofence, waypoints
+- [config/choreography.yaml](config/choreography.yaml) — Flight tuning, mouse sensitivity GCD, pitch bounds
+- [config/sisters.yaml](config/sisters.yaml) — Ada + Eve, Natasha, Clara, Alga roster, seed, empty gap, private chat
+- [config/security.yaml](config/security.yaml) — Vault, RSA keys, tamper-evident audit ledger
+- [config/integrations.yaml](config/integrations.yaml) — Optional Discord webhook (`enc:<key>`)
+- [config/logging.yaml](config/logging.yaml) — Log level, file, console formatting
+
+Private local overrides can be stored in `config/*.local.yaml` or `.env` (both git-ignored).
 
 ### Using Official Microsoft Authentication
 

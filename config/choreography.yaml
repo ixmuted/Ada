@@ -1,0 +1,27 @@
+# Physics-Only Movement & Camera Kinematics
+choreography:
+  enabled: true
+  minIntervalMs: 1200
+  maxIntervalMs: 6500
+  # Vanilla default 0.50 => 0.15 deg mouse GCD step
+  mouseSensitivity: 0.5
+  maxTurnDegPerTick: 9
+  pitchMinDeg: -80
+  pitchMaxDeg: 80
+  enabledCategories:
+    - "aerial"
+    - "orbital"
+    - "gaze"
+    - "waypoint"
+    - "environment"
+    - "social"
+    - "calm"
+    - "imperfection"
+    - "cinematic"
+    - "sequence"
+    - "utility"
+  repeatCooldownCount: 10
+  playerScanRadius: 48
+  adaptiveEnergy: true
+  # Optional deterministic PRNG seed for Ada single-bot mode (null = CSPRNG / unique every run)
+  seed: null

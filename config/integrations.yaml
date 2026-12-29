@@ -1,0 +1,8 @@
+# Optional Stateless Discord Status Webhook (supports enc:<key> vault references)
+integrations:
+  discord:
+    enabled: false
+    statusWebhook: "" # Example: enc:discord_status_webhook
+    hmacSecret: ""    # Optional X-Ada-Signature-256 secret (enc:discord_hmac_secret)
+    minIntervalMs: 1500
+    maxRetries: 2

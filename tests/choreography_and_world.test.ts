@@ -10,8 +10,8 @@ import type {
   PlatformAdapter,
   PlayerSnapshot,
   Vec3Like,
-} from '../src/adapters/types.js';
-import { ACTION_BY_ID, CHOREOGRAPHY_CATALOG, getCatalogSummary } from '../src/choreography/catalog.js';
+} from '../app/adapters/types.js';
+import { ACTION_BY_ID, CHOREOGRAPHY_CATALOG, getCatalogSummary } from '../app/choreography/catalog.js';
 import {
   clampPitchRad,
   createSeededRng,
@@ -22,14 +22,14 @@ import {
   quantizeAngleDelta,
   shortestAngleDelta,
   wrapAngleRad,
-} from '../src/choreography/math.js';
-import { getDefaultConfig } from '../src/config/loader.js';
-import { TypedEventEmitter } from '../src/core/eventBus.js';
-import { createLogger } from '../src/core/logger.js';
-import { AdaApplication } from '../src/index.js';
-import { GeofenceManager } from '../src/world/geofence.js';
-import { emptyControlState, stepSpectatorFlight } from '../src/world/spectatorPhysics.js';
-import { TickController } from '../src/world/tickController.js';
+} from '../app/choreography/math.js';
+import { getDefaultConfig } from '../app/config/loader.js';
+import { TypedEventEmitter } from '../app/core/eventBus.js';
+import { createLogger } from '../app/core/logger.js';
+import { AdaApplication } from '../app/index.js';
+import { GeofenceManager } from '../app/world/geofence.js';
+import { emptyControlState, stepSpectatorFlight } from '../app/world/spectatorPhysics.js';
+import { TickController } from '../app/world/tickController.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -178,13 +178,13 @@ describe('Choreography catalog & kinematics math', () => {
     }
   });
 
-  it('contains zero /tp commands or direct position mutation calls in src/choreography and src/adapters', () => {
+  it('contains zero /tp commands or direct position mutation calls in app/choreography and app/adapters', () => {
     const files = [
-      'src/choreography/catalog.ts',
-      'src/choreography/executors.ts',
-      'src/choreography/engine.ts',
-      'src/adapters/javaAdapter.ts',
-      'src/adapters/bedrockAdapter.ts',
+      'app/choreography/catalog.ts',
+      'app/choreography/executors.ts',
+      'app/choreography/engine.ts',
+      'app/adapters/javaAdapter.ts',
+      'app/adapters/bedrockAdapter.ts',
     ];
     for (const rel of files) {
       const text = fs.readFileSync(path.resolve(rel), 'utf8');

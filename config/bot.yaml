@@ -1,0 +1,30 @@
+# Connection & Account Configuration for Ada (primary bot)
+bot:
+  name: "Ada"
+  # "java" | "bedrock"
+  edition: "java"
+  # Replace with your own authorized server hostname (Java SRV DNS supported natively)
+  host: "127.0.0.1"
+  # 25565 (Java) | 19132 (Bedrock)
+  port: 25565
+  # Offline username (Java 3-16 chars). Ignored on Microsoft auth (profile/Gamertag is used).
+  username: "AdaSpectator"
+  # "auto" lets PrismarineJS detect (Java 1.8-26.1), or pin e.g. "1.21.11" / "1.21.93"
+  version: "auto"
+  # "offline" for private LAN/dev servers | "microsoft" for official MSA/Xbox Live device-code login
+  auth: "offline"
+  # Isolated cache dir for legitimate Microsoft OAuth tokens (git-ignored)
+  authCacheDir: "./data/auth-cache"
+  # Bedrock Xbox/MSA platform title (only used when edition="bedrock" & auth="microsoft"):
+  # "nintendo" | "android" | "ios" | "playstation"
+  bedrockAuthPlatform: "nintendo"
+  # Bedrock RakNet transport: "jsp-raknet" (pure JS, no compiler) | "raknet-native"
+  raknetBackend: "jsp-raknet"
+  # Enforce spectator-only movement profile (zero /tp, zero teleport packets)
+  spectatorOnly: true
+  # If OP and spawned in another mode, optionally request /gamemode spectator
+  requestSpectatorOnJoin: false
+  # Java resource pack handling: "decline" | "prompt" | "accept"
+  resourcePackPolicy: "decline"
+  # "tiny" | "short" | "normal" | "far" | number (2-32)
+  viewDistance: "normal"

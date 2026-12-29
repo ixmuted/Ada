@@ -3,10 +3,11 @@ services:
     build: .
     container_name: ada-mc-bot
     restart: unless-stopped
+    stop_grace_period: 15s
     env_file:
       - .env
     volumes:
-      - ./config/config.yaml:/app/config/config.yaml:ro
+      - ./config:/app/config:ro
       - ./data:/app/data
       - ./keys:/app/keys
       - ./logs:/app/logs

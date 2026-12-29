@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadConfig, redactConfig } from '../src/config/loader.js';
-import { classifyDisconnectReason } from '../src/core/errors.js';
-import { LifecycleStateMachine } from '../src/core/lifecycle.js';
-import { redactSecrets } from '../src/core/logger.js';
-import { isWithinActiveWindow, msUntilActiveWindow, SessionScheduler } from '../src/core/scheduler.js';
-import { SecretVault } from '../src/security/vault.js';
+import { loadConfig, redactConfig } from '../app/config/loader.js';
+import { classifyDisconnectReason } from '../app/core/errors.js';
+import { LifecycleStateMachine } from '../app/core/lifecycle.js';
+import { redactSecrets } from '../app/core/logger.js';
+import { isWithinActiveWindow, msUntilActiveWindow, SessionScheduler } from '../app/core/scheduler.js';
+import { SecretVault } from '../app/security/vault.js';
 
 const tempDirs: string[] = [];
 function makeTmpDir(): string {

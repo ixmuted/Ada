@@ -1,0 +1,18 @@
+# Connection Lifecycle, Backoff & Optional UTC Schedule
+lifecycle:
+  autoReconnect: true
+  reconnectBaseMs: 30000
+  reconnectMinMs: 20000
+  reconnectMaxMs: 300000
+  reconnectJitterRatio: 0.25
+  spawnWatchdogMs: 60000
+  stableResetMs: 120000
+  # 0 = unlimited retries with capped exponential backoff
+  maxConsecutiveFailures: 0
+  schedule:
+    enabled: false
+    activeStartUtc: "08:00"
+    activeEndUtc: "23:00"
+    # Periodic graceful rest breaks (minutes; 0 = disabled)
+    sessionMaxMinutes: 0
+    restBreakMinutes: 5

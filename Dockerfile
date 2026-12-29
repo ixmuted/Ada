@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 COPY tsconfig.json ./
-COPY src ./src
+COPY app ./app
 RUN npm run build
 
 FROM node:22-alpine AS runtime
@@ -13,7 +13,7 @@ RUN addgroup -S ada && adduser -S ada -G ada
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
-COPY config/config.example.yaml ./config/config.example.yaml
+COPY config ./config
 RUN mkdir -p /app/data /app/keys /app/logs /app/config && chown -R ada:ada /app
 USER ada
 CMD ["node", "dist/cli.js", "start"]

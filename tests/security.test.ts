@@ -9,8 +9,8 @@ import {
   encryptAesGcm,
   encryptAesGcmWithKey,
   isAesEnvelope,
-} from '../src/security/aes.js';
-import { AuditChain } from '../src/security/audit.js';
+} from '../app/security/aes.js';
+import { AuditChain } from '../app/security/audit.js';
 import {
   canonicalJson,
   escapeRegex,
@@ -19,7 +19,7 @@ import {
   sha512,
   timingSafeEqualStr,
   verifyHmacSha256,
-} from '../src/security/hash.js';
+} from '../app/security/hash.js';
 import {
   decryptHybridEnvelope,
   decryptRsaOaep,
@@ -29,8 +29,8 @@ import {
   saveRsaKeyPair,
   signRsaPss,
   verifyRsaPss,
-} from '../src/security/rsa.js';
-import { SecretVault } from '../src/security/vault.js';
+} from '../app/security/rsa.js';
+import { SecretVault } from '../app/security/vault.js';
 
 const tempDirs: string[] = [];
 function makeTmpDir(): string {

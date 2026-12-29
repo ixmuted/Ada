@@ -1,0 +1,44 @@
+# World Automation, Pathfinding & Soft Geofence
+world:
+  # Java 1.20.3+ /tick freeze automation (requires OP permission level 3; disabled automatically on Bedrock)
+  tickFreeze:
+    enabled: true
+    freezeWhenAlone: true
+    unfreezeOnJoin: true
+    unfreezeBeforeDisconnect: true
+    # Send /tick unfreeze before leaving even if local frozen tracking drifted out of sync
+    forceUnfreezeBeforeDisconnect: true
+    # Wait after sending /tick unfreeze so the packet flushes before TCP close / SIGTERM exit
+    unfreezeFlushMs: 500
+    freezeDelayMs: 3000
+    permissionCheck: true
+    queryIntervalMs: 60000
+
+  # Real pathfinding: mineflayer-pathfinder in ground modes + 3D Voxel A* in spectator air mode
+  pathfinding:
+    enabled: true
+    # Prefer open air around walls/trees/roofs in spectator mode (never teleports)
+    preferOpenAir: true
+    solidPenalty: 14
+    maxExpansions: 1200
+    # Allow phasing gently only in spectator mode when boxed inside terrain
+    allowPhaseFallback: true
+    groundAllowParkour: true
+    groundCanOpenDoors: false
+    arrivalRadius: 2.0
+
+  # Soft 3D boundary around spawn or anchor (steers back via real movement — never /tp)
+  geofence:
+    enabled: true
+    radiusXZ: 48
+    minY: -16 # Relative to spawn Y
+    maxY: 48  # Relative to spawn Y
+    anchor: null # Optional: { x: 0, y: 80, z: 0 }
+
+  # Scenic waypoints bots can fly or walk toward
+  waypoints:
+    - name: "spawn-overlook"
+      x: 0
+      y: 80
+      z: 0
+      note: "Replace with real coordinates on your server"

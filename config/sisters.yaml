@@ -1,0 +1,70 @@
+# Sisters Multi-Bot System: Ada (24/7 primary) + Eve, Natasha, Clara, Alga
+# Rules:
+#   • Never more than 2 sister bots active simultaneously.
+#   • Always >= 1 bot online except brief 4-5s all-bots-leave gaps (with /tick unfreeze before leaving).
+#   • Non-moderation unexpected Ada disconnects trigger a sister replacement.
+#   • Bans, whitelists, auth failures, and operator/moderator kicks do NOT trigger replacement.
+sisters:
+  enabled: true
+  # Random seed controlling scheduling, movement variance, formations, and chat (null = random & logged)
+  seed: null
+  maxActiveSisters: 2
+  keepAda24x7: true
+  adaBreakEnabled: true
+  adaStayMinMinutes: 45
+  adaStayMaxMinutes: 180
+  adaBreakMinMinutes: 3
+  adaBreakMaxMinutes: 14
+  adaReplacementDelayMs: 2500
+
+  # Rare brief transition gap where all bots unfreeze ticks, disconnect, wait 4-5s, and rejoin
+  emptyGapEnabled: true
+  emptyGapMinMs: 4000
+  emptyGapMaxMs: 5000
+  emptyGapIntervalMinMinutes: 120
+  emptyGapIntervalMaxMinutes: 360
+
+  # Varied presence scenes: ada_only, ada_plus_one, ada_plus_two, one_sister, two_sisters
+  sceneMinMinutes: 8
+  sceneMaxMinutes: 35
+
+  # Spatial coordination: together | apart | rendezvous (real pathfinding, zero teleports)
+  formationIntervalMinMs: 60000
+  formationIntervalMaxMs: 240000
+  rendezvousRadius: 10
+  spreadMinDistance: 28
+
+  # Custom per-sister roster, personality, and movement/join weights
+  roster:
+    - name: "Eve"
+      username: "EveSpectator"
+      personality: "curious"
+      joinWeight: 1.25
+    - name: "Natasha"
+      username: "NatashaSpectator"
+      personality: "explorer"
+      joinWeight: 1.0
+    - name: "Clara"
+      username: "ClaraSpectator"
+      personality: "social"
+      joinWeight: 1.15
+    - name: "Alga"
+      username: "AlgaSpectator"
+      personality: "calm"
+      joinWeight: 0.85
+
+  # Private messages ONLY (/msg, /tell, /w) — never fills public server chat
+  # Uses 240+ shared player phrases + 80 unique phrases per bot (Ada/Eve/Natasha/Clara/Alga)
+  # plus occasional unscripted random words via the `random-words` generator.
+  privateChat:
+    enabled: true
+    command: "msg"
+    minIntervalMs: 25000
+    maxIntervalMs: 110000
+    replyChance: 0.62
+    secondReplyChance: 0.3
+    includeAda: true
+    randomWordChance: 0.12
+    typingMsPerChar: 55
+    minReplyDelayMs: 1500
+    maxReplyDelayMs: 7500

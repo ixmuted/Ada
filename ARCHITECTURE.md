@@ -39,20 +39,36 @@ During development, the installed `mineflayer@4.39.1`, `prismarine-physics`, `mi
 ## 2. Module Map
 
 ```text
-src/
-├── cli.ts                     # CLI commands: start, init, validate, catalog, keygen, vault, encrypt/decrypt, sign/verify, verify-audit, doctor
+app/
+├── cli.ts                     # CLI commands: start, init, validate, catalog, sisters, phrases, keygen, vault, encrypt/decrypt, sign/verify, verify-audit, doctor
 ├── index.ts                   # AdaApplication lifecycle orchestrator
-├── config/                    # Zod 4 schema + YAML loader + enc: vault resolver
+├── config/                    # Zod 4 schema + modular YAML loader (config/*.yaml includes) + enc: vault resolver
 ├── security/                  # AES-256-GCM, RSA-OAEP/PSS, SHA-256/512, HMAC, SecretVault, AuditChain
-├── core/                      # Typed errors, Winston redacting logger, EventBus, LifecycleStateMachine, SessionScheduler
-├── adapters/                  # Unified PlatformAdapter + JavaAdapter (Mineflayer) + BedrockAdapter (bedrock-protocol)
-├── world/                     # 20 Hz SpectatorFlightEngine, TickController, GeofenceManager
-├── choreography/              # Kinematics math, 124-action catalog, smooth executors, Markov engine
+├── core/                      # Typed errors (moderation detection), BotHealthMonitor & OperationCircuitBreaker, Winston redacting logger, EventBus, LifecycleStateMachine, SessionScheduler
+├── adapters/                  # Unified PlatformAdapter + JavaAdapter (Mineflayer + pathfinder) + BedrockAdapter (Android/iOS/Switch/PS authTitle + BDS move correction)
+├── world/                     # 20 Hz SpectatorFlightEngine, 3D Voxel A* pathfinder, TickController (force pre-leave unfreeze), GeofenceManager
+├── choreography/              # Kinematics math, 124-action catalog, seeded organic executors (no rigid step loops), Markov engine with per-bot matrices
+├── sisters/                   # Modular Sisters orchestrator (Ada + Eve, Natasha, Clara, Alga), custom personality weights, formations, private chat, BotInstance
+│   └── phrases/               # 244 common phrases + 5x80 unique per-bot phrases + random-words generator
 └── integrations/              # Stateless rate-limited Discord status webhook notifier (HMAC-signed)
 ```
 
-## 3. Physics-Only Movement Invariant
+## 3. Movement Honesty & Physics-Only Invariant
 
-- Zero `/tp` commands anywhere in `src/`.
-- Zero direct position jumps (`position.set(...)` or Bedrock `mode: 'teleport'`).
-- Every motion flows exclusively through active control states, 20 Hz velocity integration, clamped deltas, soft geofence steering, and minimum-jerk GCD-quantized look curves.
+- **Java non-spectator modes (`survival`/`creative`/`adventure`):** Control states + `mineflayer-pathfinder@2.4.5` run through Mineflayer's native `prismarine-physics` loop. Mineflayer itself sends standard client `position`/`position_look`/`tick_end` packets.
+- **Java Spectator mode:** Verified in `node_modules/mineflayer/lib/plugins/physics.js` (lines 88–98) — when `bot.physicsEnabled = false` and `shouldUsePhysics = true`, Mineflayer skips survival gravity while keeping `updatePosition(now)` and `tick_end` active. Ada integrates velocity at 20 Hz from real WASD/Jump/Sneak/Sprint control states using vanilla flying drag (`0.91` horizontal / `0.6` vertical). Zero `/tp`, zero forged teleport packets, zero `packet_spectate` (which teleports server-side).
+- **Bedrock Edition:** Verified via `docs.levimc.org/bedboo` — Bedrock movement is server-authoritative via 20 Hz `player_auth_input` packets required from every client. `BedrockAdapter` sends tick-paced `delta` steps computed from control states (never `mode: 'teleport'`) and honors `correct_player_move_prediction` packets.
+- **Zero rigid step loops:** `orbit` and `path` executors use seeded continuous harmonic/phase modulation and randomized durations so Ada and her sisters never fly identical lockstep patterns.
+
+## 4. Zero-False-Positive Health Monitoring (`app/core/health.ts`)
+
+`BotHealthMonitor` refuses to report `status: 'healthy'` / `isActuallyWorking: true` merely because `isConnected()` is `true`. It flags `degraded` or `unhealthy` when:
+- Entity position is missing or non-finite (`NaN`/`Infinity`).
+- The 20 Hz physics/flight loop goes stale past grace period.
+- The server produces zero packet/activity events inside the silence threshold (half-open TCP socket detection).
+- `gameMode` is mismatched or `unknown` under `spectatorOnly: true`.
+- Operation circuit breakers (`whisper`, `tick`, `navigation`) trip open, or repeated/critical errors occurred recently.
+
+## 5. Sisters System & Authentication Notes
+
+See [docs/BEDROCK_AND_AUTH.md](docs/BEDROCK_AND_AUTH.md) for verified details on Bedrock mobile accounts (`android` / `ios` / `playstation` / `nintendo`), Microsoft OAuth2 device-code authentication, Xbox Gamertags vs. Java licenses, spectator protocol limits, and `SIGTERM`/`SIGINT`/`SIGHUP`/`SIGQUIT` pre-disconnect `/tick unfreeze` shutdown.

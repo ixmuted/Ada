@@ -1,0 +1,6 @@
+# Logging Settings
+logging:
+  # "debug" | "info" | "warn" | "error"
+  level: "info"
+  file: "./logs/ada.log"
+  prettyConsole: true
